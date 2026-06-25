@@ -17,6 +17,7 @@ import { PREVIEW_TONEMAP_FRAG } from './shaders/preview.frag';
 import { INITIAL_SPECTRUM_FRAG } from './shaders/initialSpectrum.frag';
 import { PHASE_FRAG } from './shaders/phase.frag';
 import { SPECTRUM_FRAG } from './shaders/spectrum.frag';
+import { createFftCommands } from './fftPasses';
 
 export class OceanSimulator {
   private readonly scene: Scene;
@@ -39,11 +40,17 @@ export class OceanSimulator {
   private pongPhaseTexture!: Texture;
   private spectrumTexture!: Texture;
 
+  // FFT transform textures
+  private pingTransformTexture!: Texture;
+  private pongTransformTexture!: Texture;
+  private displacementTextureInternal!: Texture;
+
   // Compute commands
   private initialSpectrumCommand!: ComputeCommand;
   private phasePingToPong!: ComputeCommand; // input ping → output pong
   private phasePongToPing!: ComputeCommand; // input pong → output ping
   private spectrumCommand!: ComputeCommand;
+  private fftCommands!: ComputeCommand[];
 
   constructor(scene: Scene) {
     const context = scene.context;
@@ -81,6 +88,22 @@ export class OceanSimulator {
     this.initialSpectrumTexture = this.makeFloatTexture(TextureWrap.REPEAT);
     this.spectrumTexture = this.makeFloatTexture(TextureWrap.CLAMP_TO_EDGE);
     this.pongPhaseTexture = this.makeFloatTexture(TextureWrap.CLAMP_TO_EDGE);
+    this.pingTransformTexture = this.makeFloatTexture(TextureWrap.CLAMP_TO_EDGE);
+    this.pongTransformTexture = this.makeFloatTexture(TextureWrap.CLAMP_TO_EDGE);
+    // displacement is sampled with LINEAR for smooth geometry later (subproject 3)
+    this.displacementTextureInternal = new Texture({
+      context: this.scene.context as unknown as object,
+      width: RESOLUTION,
+      height: RESOLUTION,
+      pixelFormat: PixelFormat.RGBA,
+      pixelDatatype: PixelDatatype.FLOAT,
+      sampler: new Sampler({
+        wrapS: TextureWrap.CLAMP_TO_EDGE,
+        wrapT: TextureWrap.CLAMP_TO_EDGE,
+        minificationFilter: TextureMinificationFilter.LINEAR,
+        magnificationFilter: TextureMagnificationFilter.LINEAR,
+      }),
+    } as never);
 
     // Seed ping phase texture with random phases
     const phaseArray = new Float32Array(RESOLUTION * RESOLUTION * 4);
@@ -134,19 +157,33 @@ export class OceanSimulator {
       },
     });
 
-    // Preview command: tone-map the spectrum texture into the 8-bit preview target.
-    // Must be created AFTER spectrumTexture exists.
+    // FFT commands (must be created AFTER spectrumTexture and transform textures exist)
+    this.fftCommands = createFftCommands({
+      spectrumTexture: this.spectrumTexture,
+      pingTexture: this.pingTransformTexture,
+      pongTexture: this.pongTransformTexture,
+      displacementTexture: this.displacementTextureInternal,
+      owner: this,
+    });
+
+    // Preview command: tone-map the displacement texture into the 8-bit preview target.
+    // Must be created AFTER displacementTextureInternal exists.
     this.previewCommand = new ComputeCommand({
       fragmentShaderSource: PREVIEW_TONEMAP_FRAG,
       outputTexture: this.previewTexture,
       persists: true,
       owner: this,
       uniformMap: {
-        u_source: () => this.spectrumTexture,
-        u_scale: () => new Cartesian3(20.0, 20.0, 20.0),
+        u_source: () => this.displacementTextureInternal,
+        u_scale: () => new Cartesian3(5.0, 5.0, 5.0),
         u_bias: () => new Cartesian3(0.5, 0.5, 0.5),
       },
     });
+  }
+
+  /** Public getter for the displacement texture (used by subproject 3 geometry). */
+  get displacementTexture(): Texture {
+    return this.displacementTextureInternal;
   }
 
   /** Helper to create an RGBA FLOAT texture with the given wrap mode. */
@@ -196,6 +233,9 @@ export class OceanSimulator {
     list.push(this.pingPhase ? this.phasePingToPong : this.phasePongToPing);
     this.pingPhase = !this.pingPhase;
     list.push(this.spectrumCommand);
+    for (const cmd of this.fftCommands) {
+      list.push(cmd);
+    }
     list.push(this.previewCommand);
   }
 
@@ -240,6 +280,9 @@ export class OceanSimulator {
     if (this.pingPhaseTexture) this.pingPhaseTexture.destroy();
     if (this.pongPhaseTexture) this.pongPhaseTexture.destroy();
     if (this.spectrumTexture) this.spectrumTexture.destroy();
+    if (this.pingTransformTexture) this.pingTransformTexture.destroy();
+    if (this.pongTransformTexture) this.pongTransformTexture.destroy();
+    if (this.displacementTextureInternal) this.displacementTextureInternal.destroy();
     this.destroyed = true;
   }
 }
