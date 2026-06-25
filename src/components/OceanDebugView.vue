@@ -1,13 +1,19 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref } from 'vue';
 import type { Viewer } from 'cesium';
+import { storeToRefs } from 'pinia';
 import { useOceanSimulator } from '../composables/useOceanSimulator';
+import { useOceanStore } from '../stores/ocean';
 import { PREVIEW_SIZE } from '../cesium/ocean/constants';
 
 const props = defineProps<{ viewer: Viewer }>();
 const canvas = ref<HTMLCanvasElement | null>(null);
 const normalCanvas = ref<HTMLCanvasElement | null>(null);
 const { simulator, error } = useOceanSimulator(props.viewer);
+
+const store = useOceanStore();
+const { windX, windY, choppiness, size } = storeToRefs(store);
+function setWind(v: number) { windX.value = v; windY.value = v; }
 
 let removeListener: (() => void) | null = null;
 
@@ -74,6 +80,18 @@ onBeforeUnmount(() => {
         :height="PREVIEW_SIZE"
         class="ocean-debug__canvas"
       ></canvas>
+      <div class="ocean-debug__controls">
+        <label>Wind {{ windX.toFixed(1) }}
+          <input type="range" min="5" max="25" step="0.5"
+                 :value="windX" @input="setWind(+($event.target as HTMLInputElement).value)" />
+        </label>
+        <label>Chop {{ choppiness.toFixed(1) }}
+          <input type="range" min="0" max="2.5" step="0.1" v-model.number="choppiness" />
+        </label>
+        <label>Size {{ size.toFixed(0) }}
+          <input type="range" min="100" max="1000" step="10" v-model.number="size" />
+        </label>
+      </div>
     </template>
   </div>
 </template>
@@ -105,6 +123,21 @@ onBeforeUnmount(() => {
     margin: 0;
     color: #ff8a80;
     font: 12px/1.4 sans-serif;
+  }
+
+  &__controls {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 6px;
+
+    label {
+      color: #fff;
+      font: 12px/1 sans-serif;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
   }
 }
 </style>

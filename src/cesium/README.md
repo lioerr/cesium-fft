@@ -1,11 +1,10 @@
 # src/cesium/
 
-Reserved for the FFT ocean subprojects.
+## Subproject 2 — FFT simulator (DONE)
+`ocean/OceanSimulator.ts` runs the GPU FFT via Cesium ComputeCommands and exposes
+`displacementTexture` / `normalTexture` (Cesium.Texture). Driven by the Pinia
+`ocean` store; previewed by `components/OceanDebugView.vue`.
 
-- **Subproject 2 (FFT simulator port):** TS rewrite of waves-master's GPU FFT,
-  producing displacement / normal map textures in the shared WebGL context.
-- **Subproject 3 (Cesium ocean primitive):** consumes those textures + the
-  geojson land/ocean masks to render local-area waves.
-
-The Viewer / scene / WebGL context is obtained from
-`src/composables/useCesiumViewer.ts`.
+## Subproject 3 — Cesium ocean primitive (NEXT)
+Sample `OceanSimulator.displacementTexture` / `.normalTexture` in an ocean
+primitive's shaders; apply the geojson land/ocean mask so waves render only over sea.
