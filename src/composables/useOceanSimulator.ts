@@ -20,8 +20,8 @@ export function useOceanSimulator(viewer: Viewer): {
   onBeforeUnmount(() => {
     const sim = simulator.value;
     if (sim) {
-      // primitives.remove() calls sim.destroy() (Cesium owns added primitives).
       viewer.scene.primitives.remove(sim);
+      sim.destroy(); // explicit; destroy() is idempotent if Cesium already freed it
       simulator.value = null;
     }
   });

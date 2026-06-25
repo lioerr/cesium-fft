@@ -45,12 +45,12 @@ export class OceanSimulator {
       pixelFormat: PixelFormat.RGBA,
       pixelDatatype: PixelDatatype.UNSIGNED_BYTE,
       sampler: nearestClamp,
-    } as never);
+    });
     this.previewFramebuffer = new Framebuffer({
       context: context as unknown as object,
       colorTextures: [this.previewTexture],
       destroyAttachments: false,
-    } as never);
+    });
 
     this.previewCommand = new ComputeCommand({
       fragmentShaderSource: PREVIEW_GRADIENT_FRAG,
@@ -70,6 +70,9 @@ export class OceanSimulator {
 
   /** Read the preview target back to CPU (RGBA bytes, bottom-up rows). */
   renderPreview(): Uint8Array {
+    if (this.destroyed) {
+      throw new Error('OceanSimulator.renderPreview: simulator is destroyed');
+    }
     return this.scene.context.readPixels({
       framebuffer: this.previewFramebuffer,
       width: PREVIEW_SIZE,

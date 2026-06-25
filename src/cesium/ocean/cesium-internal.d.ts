@@ -1,9 +1,10 @@
 // Minimal type declarations for Cesium internal renderer APIs that are exported
 // from 'cesium' at runtime but absent from its public .d.ts (verified against
 // cesium@1.142). Internal API — re-verify when bumping Cesium.
-import type { Scene } from 'cesium';
+import type { PixelFormat, PixelDatatype } from 'cesium';
 
 declare module 'cesium' {
+  // Raw WebGL GL constants (mirror Cesium's internal TextureWrap).
   export enum TextureWrap {
     CLAMP_TO_EDGE = 33071,
     REPEAT = 10497,
@@ -20,16 +21,29 @@ declare module 'cesium' {
     });
   }
 
-  // Internal Texture class — constructor accepts an opaque options bag typed as never
-  // so callers must use `as never` to satisfy the structural cast requirement.
+  interface TextureOptions {
+    context: object;            // internal Context (not publicly typed)
+    width: number;
+    height: number;
+    pixelFormat: PixelFormat;
+    pixelDatatype: PixelDatatype;
+    source?: { arrayBufferView: ArrayBufferView; width: number; height: number };
+    sampler?: Sampler;
+  }
   export class Texture {
-    constructor(options: never);
+    constructor(options: TextureOptions);
+    readonly width: number;
+    readonly height: number;
     destroy(): void;
   }
 
-  // Internal Framebuffer class.
+  interface FramebufferOptions {
+    context: object;
+    colorTextures?: Texture[];
+    destroyAttachments?: boolean;
+  }
   export class Framebuffer {
-    constructor(options: never);
+    constructor(options: FramebufferOptions);
     destroy(): void;
   }
 
