@@ -109,7 +109,7 @@ export class OceanSimulator {
         minificationFilter: TextureMinificationFilter.LINEAR,
         magnificationFilter: TextureMagnificationFilter.LINEAR,
       }),
-    } as never);
+    });
 
     // Normal map texture (RGBA FLOAT, LINEAR, CLAMP)
     this.normalTextureInternal = new Texture({
@@ -124,7 +124,7 @@ export class OceanSimulator {
         minificationFilter: TextureMinificationFilter.LINEAR,
         magnificationFilter: TextureMagnificationFilter.LINEAR,
       }),
-    } as never);
+    });
 
     // 8-bit normal preview target + framebuffer for readback
     this.normalPreviewTexture = new Texture({
@@ -159,7 +159,7 @@ export class OceanSimulator {
         minificationFilter: TextureMinificationFilter.NEAREST,
         magnificationFilter: TextureMagnificationFilter.NEAREST,
       }),
-    } as never);
+    });
 
     // Initial spectrum compute command
     this.initialSpectrumCommand = new ComputeCommand({
@@ -267,7 +267,7 @@ export class OceanSimulator {
         minificationFilter: TextureMinificationFilter.NEAREST,
         magnificationFilter: TextureMagnificationFilter.NEAREST,
       }),
-    } as never);
+    });
   }
 
   /** Helper to create a phase ping-pong compute command. */

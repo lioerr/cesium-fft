@@ -41,6 +41,7 @@ export function useOceanSimulator(viewer: Viewer): {
     const sim = simulator.value;
     if (sim) {
       viewer.scene.primitives.remove(sim);
+      sim.destroy(); // explicit; destroy() is idempotent if Cesium already freed it
       simulator.value = null;
     }
   });
