@@ -1,4 +1,6 @@
 import {
+  Cartesian2,
+  Cartesian3,
   ComputeCommand,
   Framebuffer,
   PixelDatatype,
@@ -10,15 +12,38 @@ import {
   TextureWrap,
   type Scene,
 } from 'cesium';
-import { PREVIEW_SIZE } from './constants';
-import { PREVIEW_GRADIENT_FRAG } from './shaders/preview.frag';
+import { PREVIEW_SIZE, RESOLUTION } from './constants';
+import { PREVIEW_TONEMAP_FRAG } from './shaders/preview.frag';
+import { INITIAL_SPECTRUM_FRAG } from './shaders/initialSpectrum.frag';
+import { PHASE_FRAG } from './shaders/phase.frag';
+import { SPECTRUM_FRAG } from './shaders/spectrum.frag';
 
 export class OceanSimulator {
   private readonly scene: Scene;
   private readonly previewTexture: Texture;
   private readonly previewFramebuffer: Framebuffer;
-  private readonly previewCommand: ComputeCommand;
+  private previewCommand: ComputeCommand;
   private destroyed = false;
+
+  // Wind/domain/choppiness state
+  private windX = 10.0;
+  private windY = 10.0;
+  private size = 250;
+  private choppiness = 1.5;
+  private spectrumChanged = true;
+  private pingPhase = true;
+
+  // Float textures for the spectrum chain
+  private initialSpectrumTexture!: Texture;
+  private pingPhaseTexture!: Texture;
+  private pongPhaseTexture!: Texture;
+  private spectrumTexture!: Texture;
+
+  // Compute commands
+  private initialSpectrumCommand!: ComputeCommand;
+  private phasePingToPong!: ComputeCommand; // input ping → output pong
+  private phasePongToPing!: ComputeCommand; // input pong → output ping
+  private spectrumCommand!: ComputeCommand;
 
   constructor(scene: Scene) {
     const context = scene.context;
@@ -52,11 +77,108 @@ export class OceanSimulator {
       destroyAttachments: false,
     });
 
+    // Float textures for the spectrum chain
+    this.initialSpectrumTexture = this.makeFloatTexture(TextureWrap.REPEAT);
+    this.spectrumTexture = this.makeFloatTexture(TextureWrap.CLAMP_TO_EDGE);
+    this.pongPhaseTexture = this.makeFloatTexture(TextureWrap.CLAMP_TO_EDGE);
+
+    // Seed ping phase texture with random phases
+    const phaseArray = new Float32Array(RESOLUTION * RESOLUTION * 4);
+    for (let i = 0; i < RESOLUTION * RESOLUTION; i++) {
+      phaseArray[i * 4] = Math.random() * 2.0 * Math.PI;
+    }
+    this.pingPhaseTexture = new Texture({
+      context: context as unknown as object,
+      width: RESOLUTION,
+      height: RESOLUTION,
+      pixelFormat: PixelFormat.RGBA,
+      pixelDatatype: PixelDatatype.FLOAT,
+      source: { arrayBufferView: phaseArray, width: RESOLUTION, height: RESOLUTION },
+      sampler: new Sampler({
+        wrapS: TextureWrap.CLAMP_TO_EDGE,
+        wrapT: TextureWrap.CLAMP_TO_EDGE,
+        minificationFilter: TextureMinificationFilter.NEAREST,
+        magnificationFilter: TextureMagnificationFilter.NEAREST,
+      }),
+    } as never);
+
+    // Initial spectrum compute command
+    this.initialSpectrumCommand = new ComputeCommand({
+      fragmentShaderSource: INITIAL_SPECTRUM_FRAG,
+      outputTexture: this.initialSpectrumTexture,
+      persists: true,
+      owner: this,
+      uniformMap: {
+        u_wind: () => new Cartesian2(this.windX, this.windY),
+        u_resolution: () => RESOLUTION,
+        u_size: () => this.size,
+      },
+    });
+
+    // Phase ping-pong commands
+    this.phasePingToPong = this.makePhaseCommand(() => this.pingPhaseTexture, this.pongPhaseTexture);
+    this.phasePongToPing = this.makePhaseCommand(() => this.pongPhaseTexture, this.pingPhaseTexture);
+
+    // Spectrum command
+    this.spectrumCommand = new ComputeCommand({
+      fragmentShaderSource: SPECTRUM_FRAG,
+      outputTexture: this.spectrumTexture,
+      persists: true,
+      owner: this,
+      uniformMap: {
+        u_initialSpectrum: () => this.initialSpectrumTexture,
+        u_phases: () => (this.pingPhase ? this.pingPhaseTexture : this.pongPhaseTexture),
+        u_resolution: () => RESOLUTION,
+        u_size: () => this.size,
+        u_choppiness: () => this.choppiness,
+      },
+    });
+
+    // Preview command: tone-map the spectrum texture into the 8-bit preview target.
+    // Must be created AFTER spectrumTexture exists.
     this.previewCommand = new ComputeCommand({
-      fragmentShaderSource: PREVIEW_GRADIENT_FRAG,
+      fragmentShaderSource: PREVIEW_TONEMAP_FRAG,
       outputTexture: this.previewTexture,
       persists: true,
       owner: this,
+      uniformMap: {
+        u_source: () => this.spectrumTexture,
+        u_scale: () => new Cartesian3(20.0, 20.0, 20.0),
+        u_bias: () => new Cartesian3(0.5, 0.5, 0.5),
+      },
+    });
+  }
+
+  /** Helper to create an RGBA FLOAT texture with the given wrap mode. */
+  private makeFloatTexture(wrap: TextureWrap): Texture {
+    return new Texture({
+      context: this.scene.context as unknown as object,
+      width: RESOLUTION,
+      height: RESOLUTION,
+      pixelFormat: PixelFormat.RGBA,
+      pixelDatatype: PixelDatatype.FLOAT,
+      sampler: new Sampler({
+        wrapS: wrap,
+        wrapT: wrap,
+        minificationFilter: TextureMinificationFilter.NEAREST,
+        magnificationFilter: TextureMagnificationFilter.NEAREST,
+      }),
+    } as never);
+  }
+
+  /** Helper to create a phase ping-pong compute command. */
+  private makePhaseCommand(input: () => Texture, output: Texture): ComputeCommand {
+    return new ComputeCommand({
+      fragmentShaderSource: PHASE_FRAG,
+      outputTexture: output,
+      persists: true,
+      owner: this,
+      uniformMap: {
+        u_phases: input,
+        u_deltaTime: () => 1.0 / 60.0,
+        u_resolution: () => RESOLUTION,
+        u_size: () => this.size,
+      },
     });
   }
 
@@ -65,7 +187,16 @@ export class OceanSimulator {
     if (this.destroyed) {
       return;
     }
-    frameState.commandList.push(this.previewCommand);
+    const list = frameState.commandList;
+    if (this.spectrumChanged) {
+      list.push(this.initialSpectrumCommand);
+      this.spectrumChanged = false;
+    }
+    // Phase ping-pong: read current, write the other, then flip
+    list.push(this.pingPhase ? this.phasePingToPong : this.phasePongToPing);
+    this.pingPhase = !this.pingPhase;
+    list.push(this.spectrumCommand);
+    list.push(this.previewCommand);
   }
 
   /** Read the preview target back to CPU (RGBA bytes, bottom-up rows). */
@@ -80,6 +211,21 @@ export class OceanSimulator {
     });
   }
 
+  setWind(x: number, y: number): void {
+    this.windX = x;
+    this.windY = y;
+    this.spectrumChanged = true;
+  }
+
+  setSize(s: number): void {
+    this.size = s;
+    this.spectrumChanged = true;
+  }
+
+  setChoppiness(c: number): void {
+    this.choppiness = c;
+  }
+
   isDestroyed(): boolean {
     return this.destroyed;
   }
@@ -90,6 +236,10 @@ export class OceanSimulator {
     }
     this.previewFramebuffer.destroy();
     this.previewTexture.destroy();
+    if (this.initialSpectrumTexture) this.initialSpectrumTexture.destroy();
+    if (this.pingPhaseTexture) this.pingPhaseTexture.destroy();
+    if (this.pongPhaseTexture) this.pongPhaseTexture.destroy();
+    if (this.spectrumTexture) this.spectrumTexture.destroy();
     this.destroyed = true;
   }
 }
