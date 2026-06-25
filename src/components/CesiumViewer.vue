@@ -1,11 +1,19 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref } from 'vue'
+import * as Cesium from 'cesium'
 import { useCesiumViewer } from '../composables/useCesiumViewer'
 
 const container = ref<HTMLElement | null>(null)
-const { init, destroy } = useCesiumViewer(container)
+const { viewer, init, destroy } = useCesiumViewer(container)
 
-onMounted(() => init())
+const emit = defineEmits<{ ready: [viewer: Cesium.Viewer] }>()
+
+onMounted(() => {
+  init()
+  if (viewer.value) {
+    emit('ready', viewer.value)
+  }
+})
 onBeforeUnmount(() => destroy())
 </script>
 
