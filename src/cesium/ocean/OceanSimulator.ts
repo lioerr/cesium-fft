@@ -14,6 +14,7 @@ import {
 } from 'cesium';
 import { PREVIEW_SIZE, RESOLUTION } from './constants';
 import { PREVIEW_TONEMAP_FRAG } from './shaders/preview.frag';
+import { NORMAL_MAP_FRAG } from './shaders/normalMap.frag';
 import { INITIAL_SPECTRUM_FRAG } from './shaders/initialSpectrum.frag';
 import { PHASE_FRAG } from './shaders/phase.frag';
 import { SPECTRUM_FRAG } from './shaders/spectrum.frag';
@@ -24,6 +25,11 @@ export class OceanSimulator {
   private readonly previewTexture: Texture;
   private readonly previewFramebuffer: Framebuffer;
   private previewCommand: ComputeCommand;
+  private normalTextureInternal!: Texture;
+  private normalCommand!: ComputeCommand;
+  private normalPreviewTexture!: Texture;
+  private normalPreviewFramebuffer!: Framebuffer;
+  private normalPreviewCommand!: ComputeCommand;
   private destroyed = false;
 
   // Wind/domain/choppiness state
@@ -105,6 +111,36 @@ export class OceanSimulator {
       }),
     } as never);
 
+    // Normal map texture (RGBA FLOAT, LINEAR, CLAMP)
+    this.normalTextureInternal = new Texture({
+      context: this.scene.context as unknown as object,
+      width: RESOLUTION,
+      height: RESOLUTION,
+      pixelFormat: PixelFormat.RGBA,
+      pixelDatatype: PixelDatatype.FLOAT,
+      sampler: new Sampler({
+        wrapS: TextureWrap.CLAMP_TO_EDGE,
+        wrapT: TextureWrap.CLAMP_TO_EDGE,
+        minificationFilter: TextureMinificationFilter.LINEAR,
+        magnificationFilter: TextureMagnificationFilter.LINEAR,
+      }),
+    } as never);
+
+    // 8-bit normal preview target + framebuffer for readback
+    this.normalPreviewTexture = new Texture({
+      context: context as unknown as object,
+      width: PREVIEW_SIZE,
+      height: PREVIEW_SIZE,
+      pixelFormat: PixelFormat.RGBA,
+      pixelDatatype: PixelDatatype.UNSIGNED_BYTE,
+      sampler: nearestClamp,
+    });
+    this.normalPreviewFramebuffer = new Framebuffer({
+      context: context as unknown as object,
+      colorTextures: [this.normalPreviewTexture],
+      destroyAttachments: false,
+    });
+
     // Seed ping phase texture with random phases
     const phaseArray = new Float32Array(RESOLUTION * RESOLUTION * 4);
     for (let i = 0; i < RESOLUTION * RESOLUTION; i++) {
@@ -179,11 +215,42 @@ export class OceanSimulator {
         u_bias: () => new Cartesian3(0.5, 0.5, 0.5),
       },
     });
+
+    // Normal map compute command: samples displacement, writes normals.
+    this.normalCommand = new ComputeCommand({
+      fragmentShaderSource: NORMAL_MAP_FRAG,
+      outputTexture: this.normalTextureInternal,
+      persists: true,
+      owner: this,
+      uniformMap: {
+        u_displacementMap: () => this.displacementTextureInternal,
+        u_resolution: () => RESOLUTION,
+        u_size: () => this.size,
+      },
+    });
+
+    // Normal preview command: tone-map normals into the 8-bit normal preview target.
+    this.normalPreviewCommand = new ComputeCommand({
+      fragmentShaderSource: PREVIEW_TONEMAP_FRAG,
+      outputTexture: this.normalPreviewTexture,
+      persists: true,
+      owner: this,
+      uniformMap: {
+        u_source: () => this.normalTextureInternal,
+        u_scale: () => new Cartesian3(0.5, 0.5, 0.5),
+        u_bias: () => new Cartesian3(0.5, 0.5, 0.5),
+      },
+    });
   }
 
   /** Public getter for the displacement texture (used by subproject 3 geometry). */
   get displacementTexture(): Texture {
     return this.displacementTextureInternal;
+  }
+
+  /** Public getter for the normal map texture. */
+  get normalTexture(): Texture {
+    return this.normalTextureInternal;
   }
 
   /** Helper to create an RGBA FLOAT texture with the given wrap mode. */
@@ -236,7 +303,9 @@ export class OceanSimulator {
     for (const cmd of this.fftCommands) {
       list.push(cmd);
     }
+    list.push(this.normalCommand);
     list.push(this.previewCommand);
+    list.push(this.normalPreviewCommand);
   }
 
   /** Read the preview target back to CPU (RGBA bytes, bottom-up rows). */
@@ -246,6 +315,18 @@ export class OceanSimulator {
     }
     return this.scene.context.readPixels({
       framebuffer: this.previewFramebuffer,
+      width: PREVIEW_SIZE,
+      height: PREVIEW_SIZE,
+    });
+  }
+
+  /** Read the normal preview target back to CPU (RGBA bytes, bottom-up rows). */
+  renderNormalPreview(): Uint8Array {
+    if (this.destroyed) {
+      throw new Error('OceanSimulator.renderNormalPreview: simulator is destroyed');
+    }
+    return this.scene.context.readPixels({
+      framebuffer: this.normalPreviewFramebuffer,
       width: PREVIEW_SIZE,
       height: PREVIEW_SIZE,
     });
@@ -276,6 +357,8 @@ export class OceanSimulator {
     }
     this.previewFramebuffer.destroy();
     this.previewTexture.destroy();
+    if (this.normalPreviewFramebuffer) this.normalPreviewFramebuffer.destroy();
+    if (this.normalPreviewTexture) this.normalPreviewTexture.destroy();
     if (this.initialSpectrumTexture) this.initialSpectrumTexture.destroy();
     if (this.pingPhaseTexture) this.pingPhaseTexture.destroy();
     if (this.pongPhaseTexture) this.pongPhaseTexture.destroy();
@@ -283,6 +366,7 @@ export class OceanSimulator {
     if (this.pingTransformTexture) this.pingTransformTexture.destroy();
     if (this.pongTransformTexture) this.pongTransformTexture.destroy();
     if (this.displacementTextureInternal) this.displacementTextureInternal.destroy();
+    if (this.normalTextureInternal) this.normalTextureInternal.destroy();
     this.destroyed = true;
   }
 }

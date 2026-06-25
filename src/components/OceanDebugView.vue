@@ -6,6 +6,7 @@ import { PREVIEW_SIZE } from '../cesium/ocean/constants';
 
 const props = defineProps<{ viewer: Viewer }>();
 const canvas = ref<HTMLCanvasElement | null>(null);
+const normalCanvas = ref<HTMLCanvasElement | null>(null);
 const { simulator, error } = useOceanSimulator(props.viewer);
 
 let removeListener: (() => void) | null = null;
@@ -13,11 +14,15 @@ let removeListener: (() => void) | null = null;
 onMounted(() => {
   const sim = simulator.value;
   const el = canvas.value;
-  if (!sim || !el) {
+  const normalEl = normalCanvas.value;
+  if (!sim || !el || !normalEl) {
     return;
   }
   const ctx = el.getContext('2d')!;
   const image = ctx.createImageData(PREVIEW_SIZE, PREVIEW_SIZE);
+
+  const normalCtx = normalEl.getContext('2d')!;
+  const normalImage = normalCtx.createImageData(PREVIEW_SIZE, PREVIEW_SIZE);
 
   // Draw the latest readback after each Cesium render. WebGL rows are bottom-up;
   // flip vertically into the top-down ImageData.
@@ -32,6 +37,14 @@ onMounted(() => {
       image.data.set(pixels.subarray(src, src + PREVIEW_SIZE * 4), dst);
     }
     ctx.putImageData(image, 0, 0);
+
+    const normalPixels = simulator.value.renderNormalPreview();
+    for (let row = 0; row < PREVIEW_SIZE; row++) {
+      const src = (PREVIEW_SIZE - 1 - row) * PREVIEW_SIZE * 4;
+      const dst = row * PREVIEW_SIZE * 4;
+      normalImage.data.set(normalPixels.subarray(src, src + PREVIEW_SIZE * 4), dst);
+    }
+    normalCtx.putImageData(normalImage, 0, 0);
   });
 });
 
@@ -46,13 +59,22 @@ onBeforeUnmount(() => {
 <template>
   <div class="ocean-debug">
     <p v-if="error" class="ocean-debug__error">{{ error }}</p>
-    <canvas
-      v-else
-      ref="canvas"
-      :width="PREVIEW_SIZE"
-      :height="PREVIEW_SIZE"
-      class="ocean-debug__canvas"
-    ></canvas>
+    <template v-else>
+      <p class="ocean-debug__label">Displacement</p>
+      <canvas
+        ref="canvas"
+        :width="PREVIEW_SIZE"
+        :height="PREVIEW_SIZE"
+        class="ocean-debug__canvas"
+      ></canvas>
+      <p class="ocean-debug__label">Normal</p>
+      <canvas
+        ref="normalCanvas"
+        :width="PREVIEW_SIZE"
+        :height="PREVIEW_SIZE"
+        class="ocean-debug__canvas"
+      ></canvas>
+    </template>
   </div>
 </template>
 
@@ -69,6 +91,13 @@ onBeforeUnmount(() => {
   &__canvas {
     display: block;
     image-rendering: pixelated;
+  }
+
+  &__label {
+    margin: 4px 0 2px;
+    color: #fff;
+    font: 11px/1 sans-serif;
+    text-align: center;
   }
 
   &__error {
