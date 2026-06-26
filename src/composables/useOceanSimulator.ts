@@ -3,6 +3,11 @@ import type { Viewer } from 'cesium';
 import { OceanSimulator } from '../cesium/ocean/OceanSimulator';
 import { useOceanStore } from '../stores/ocean';
 
+function windVector(speed: number, dirDeg: number): [number, number] {
+  const rad = (dirDeg * Math.PI) / 180
+  return [speed * Math.cos(rad), speed * Math.sin(rad)]
+}
+
 export function useOceanSimulator(viewer: Viewer): {
   simulator: ShallowRef<OceanSimulator | null>;
   error: Ref<string | null>;
@@ -15,7 +20,8 @@ export function useOceanSimulator(viewer: Viewer): {
     const sim = new OceanSimulator(viewer.scene);
     viewer.scene.primitives.add(sim);
     // seed from store
-    sim.setWind(store.windX, store.windY);
+    const [wx, wy] = windVector(store.windSpeed, store.windDirectionDeg);
+    sim.setWind(wx, wy);
     sim.setSize(store.size);
     sim.setChoppiness(store.choppiness);
     simulator.value = sim;
@@ -24,12 +30,13 @@ export function useOceanSimulator(viewer: Viewer): {
   }
 
   const stop = watch(
-    () => [store.windX, store.windY, store.size, store.choppiness] as const,
-    ([wx, wy, s, c]) => {
+    () => [store.windSpeed, store.windDirectionDeg, store.size, store.choppiness] as const,
+    ([speed, dir, s, c]) => {
       const sim = simulator.value;
       if (!sim || sim.isDestroyed()) {
         return;
       }
+      const [wx, wy] = windVector(speed, dir);
       sim.setWind(wx, wy);
       sim.setSize(s);
       sim.setChoppiness(c);

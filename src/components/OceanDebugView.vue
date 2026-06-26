@@ -15,8 +15,7 @@ const canvas = ref<HTMLCanvasElement | null>(null);
 const normalCanvas = ref<HTMLCanvasElement | null>(null);
 
 const store = useOceanStore();
-const { windX, windY, choppiness, size } = storeToRefs(store);
-function setWind(v: number) { windX.value = v; windY.value = v; }
+const { windSpeed, windDirectionDeg, choppiness, size } = storeToRefs(store);
 
 let removeListener: (() => void) | null = null;
 
@@ -84,9 +83,11 @@ onBeforeUnmount(() => {
         class="ocean-debug__canvas"
       ></canvas>
       <div class="ocean-debug__controls">
-        <label>Wind {{ windX.toFixed(1) }}
-          <input type="range" min="5" max="25" step="0.5"
-                 :value="windX" @input="setWind(+($event.target as HTMLInputElement).value)" />
+        <label>Wind dir {{ windDirectionDeg.toFixed(0) }}°
+          <input type="range" min="0" max="360" step="5" v-model.number="windDirectionDeg" />
+        </label>
+        <label>Wind speed {{ windSpeed.toFixed(1) }}
+          <input type="range" min="0" max="30" step="0.5" v-model.number="windSpeed" />
         </label>
         <label>Chop {{ choppiness.toFixed(1) }}
           <input type="range" min="0" max="2.5" step="0.1" v-model.number="choppiness" />
