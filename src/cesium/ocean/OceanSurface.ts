@@ -23,7 +23,7 @@ import {
   type Scene,
 } from 'cesium';
 import maskUrl from '../../assets/sf-ocean-mask.png';
-import { OceanSimulator } from './OceanSimulator';
+import type { OceanSimulator } from './OceanSimulator';
 import {
   GEOMETRY_RESOLUTION,
   MASK_RESOLUTION,
@@ -109,7 +109,7 @@ export class OceanSurface {
     });
 
     this.maskTexture = this.createPlaceholderMask(context);
-    this.loadMask(context);
+    this.loadMask();
 
     const renderState = RenderState.fromCache({
       depthTest: { enabled: true },
@@ -198,7 +198,8 @@ export class OceanSurface {
     });
   }
 
-  private loadMask(context: object): void {
+  private loadMask(): void {
+    const context = this.scene.context as unknown as object;
     const img = new Image();
     img.onload = () => {
       if (this.destroyed) {

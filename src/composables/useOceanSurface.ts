@@ -1,7 +1,7 @@
 import { onBeforeUnmount, ref, shallowRef, watch, type Ref, type ShallowRef } from 'vue';
 import { Cartesian3, Math as CesiumMath, type Viewer } from 'cesium';
 import { OceanSurface } from '../cesium/ocean/OceanSurface';
-import { OceanSimulator } from '../cesium/ocean/OceanSimulator';
+import type { OceanSimulator } from '../cesium/ocean/OceanSimulator';
 import { ORIGIN_LAT, ORIGIN_LON } from '../cesium/ocean/oceanPatch';
 import { useOceanStore } from '../stores/ocean';
 
