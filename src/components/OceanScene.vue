@@ -4,6 +4,7 @@ import type { Viewer } from 'cesium';
 import OceanDebugView from './OceanDebugView.vue';
 import { useOceanSimulator } from '../composables/useOceanSimulator';
 import { useOceanSurface } from '../composables/useOceanSurface';
+import { useSunClock } from '../composables/useSunClock';
 import { useOceanStore } from '../stores/ocean';
 
 const props = defineProps<{ viewer: Viewer }>();
@@ -19,6 +20,7 @@ const { simulator, error } = useOceanSimulator(props.viewer);
 if (simulator.value) {
   useOceanSurface(props.viewer, simulator.value, store.size);
 }
+useSunClock(props.viewer);
 </script>
 
 <template>

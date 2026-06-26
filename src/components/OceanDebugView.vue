@@ -4,6 +4,7 @@ import type { Viewer } from 'cesium';
 import { storeToRefs } from 'pinia';
 import type { OceanSimulator } from '../cesium/ocean/OceanSimulator';
 import { useOceanStore } from '../stores/ocean';
+import { useEnvironmentStore } from '../stores/environment';
 import { PREVIEW_SIZE } from '../cesium/ocean/constants';
 
 const props = defineProps<{
@@ -16,6 +17,9 @@ const normalCanvas = ref<HTMLCanvasElement | null>(null);
 
 const store = useOceanStore();
 const { windSpeed, windDirectionDeg, choppiness, size } = storeToRefs(store);
+
+const envStore = useEnvironmentStore();
+const { timeOfDayHours, sunAnimating } = storeToRefs(envStore);
 
 let removeListener: (() => void) | null = null;
 
@@ -94,6 +98,12 @@ onBeforeUnmount(() => {
         </label>
         <label>Size {{ size.toFixed(0) }}
           <input type="range" min="100" max="1000" step="10" v-model.number="size" />
+        </label>
+        <label>Time {{ timeOfDayHours.toFixed(1) }}h
+          <input type="range" min="0" max="24" step="0.1" v-model.number="timeOfDayHours" />
+        </label>
+        <label class="ocean-debug__check">
+          <input type="checkbox" v-model="sunAnimating" /> Animate sun
         </label>
       </div>
     </template>

@@ -11,3 +11,9 @@
 `ocean/OceanSurface.ts` renders the FFT ocean as a lit, animated, coastline-masked
 water patch off San Francisco via a custom `DrawCommand`. Mask baked offline by
 `scripts/bake-ocean-mask.mjs`.
+
+## Subproject 4 — Environment controls (DONE)
+Adjustable wind direction+speed (`ocean` store → simulator), and a Cesium-clock-driven
+sun: the `environment` store + `composables/useSunClock.ts` map a time-of-day slider
+(and an animate toggle) to `viewer.clock` with globe `enableLighting`; the ocean is lit
+from `czm_lightDirectionWC` transformed into the patch ENU frame.
