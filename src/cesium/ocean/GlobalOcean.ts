@@ -47,9 +47,9 @@ export class GlobalOcean {
   private readonly vertexArray: VertexArray;
   private readonly shaderProgram: ShaderProgram;
   private readonly command: DrawCommand;
-  private readonly oceanColor = new Cartesian3(0.0, 0.05, 0.10);
-  private readonly skyColor = new Cartesian3(0.4, 0.6, 0.9);
-  private readonly exposure = 1.0;
+  private readonly oceanColor = new Cartesian3(0.0, 0.06, 0.13);
+  private readonly skyColor = new Cartesian3(0.45, 0.62, 0.85);
+  private readonly exposure = 1.2;
   private maskTexture: Texture;
   private destroyed = false;
 
