@@ -21,56 +21,101 @@ import {
   type Scene,
 } from 'cesium';
 import maskUrl from '../../assets/global-ocean-mask.png';
-import {
-  A_OVER_B_SQ,
-  CUBE_FACE_RESOLUTION,
-  MASK_HEIGHT,
-  MASK_WIDTH,
-  SEA_LEVEL_OFFSET,
-} from './globalOceanConfig';
+import { MASK_HEIGHT, MASK_WIDTH, TILE_CACHE_BUDGET } from './globalOceanConfig';
+import { buildTileBounds, buildTileGeometry, tileKey } from './oceanTile';
 import { GLOBAL_OCEAN_VERT } from './shaders/globalOcean.vert';
 import { GLOBAL_OCEAN_FRAG } from './shaders/globalOcean.frag';
 
 const ATTRIBUTE_LOCATIONS = { a_position: 0 };
 
-// Cube faces: vertex direction = normalize(forward + s*right + t*up), s,t in [-1,1].
-const FACES = [
-  { forward: [1, 0, 0], right: [0, 0, -1], up: [0, 1, 0] }, // +X
-  { forward: [-1, 0, 0], right: [0, 0, 1], up: [0, 1, 0] }, // -X
-  { forward: [0, 1, 0], right: [1, 0, 0], up: [0, 0, -1] }, // +Y
-  { forward: [0, -1, 0], right: [1, 0, 0], up: [0, 0, 1] }, // -Y
-  { forward: [0, 0, 1], right: [1, 0, 0], up: [0, 1, 0] }, // +Z
-  { forward: [0, 0, -1], right: [-1, 0, 0], up: [0, 1, 0] }, // -Z
-];
+// Task 2 only: render every face at this fixed depth (replaced by the
+// camera-driven quadtree traversal in Task 4).
+const SKELETON_LEVEL = 3;
+
+interface TileResource {
+  vertexArray: VertexArray;
+  command: DrawCommand;
+  lastUsedFrame: number;
+}
 
 export class GlobalOcean {
-  private readonly vertexArray: VertexArray;
+  private readonly context: object;
   private readonly shaderProgram: ShaderProgram;
-  private readonly command: DrawCommand;
+  private readonly renderState: object;
   private readonly oceanColor = new Cartesian3(0.0, 0.06, 0.13);
   private readonly skyColor = new Cartesian3(0.45, 0.62, 0.85);
   private readonly exposure = 1.2;
+  private readonly tiles = new Map<string, TileResource>();
   private maskTexture: Texture;
+  private frameNumber = 0;
+  visibleTileCount = 0;
   private destroyed = false;
 
   constructor(scene: Scene) {
-    const context = scene.context as unknown as object;
+    this.context = scene.context as unknown as object;
 
-    const { positions, indices } = buildCubeSphere();
+    this.shaderProgram = ShaderProgram.fromCache({
+      context: this.context,
+      vertexShaderSource: GLOBAL_OCEAN_VERT,
+      fragmentShaderSource: GLOBAL_OCEAN_FRAG,
+      attributeLocations: ATTRIBUTE_LOCATIONS,
+    });
+
+    this.renderState = RenderState.fromCache({
+      depthTest: { enabled: true },
+      depthMask: true,
+      cull: { enabled: false },
+    });
+
+    this.maskTexture = createPlaceholderMask(this.context);
+    this.loadMask(this.context);
+  }
+
+  update(frameState: { commandList: unknown[] }): void {
+    if (this.destroyed) {
+      return;
+    }
+    this.frameNumber++;
+    this.visibleTileCount = 0;
+
+    const tiles = 2 ** SKELETON_LEVEL;
+    for (let face = 0; face < 6; face++) {
+      for (let i = 0; i < tiles; i++) {
+        for (let j = 0; j < tiles; j++) {
+          const res = this.ensureTile(face, SKELETON_LEVEL, i, j);
+          res.lastUsedFrame = this.frameNumber;
+          this.visibleTileCount++;
+          frameState.commandList.push(res.command);
+        }
+      }
+    }
+
+    this.evict();
+  }
+
+  private ensureTile(face: number, level: number, i: number, j: number): TileResource {
+    const key = tileKey(face, level, i, j);
+    const existing = this.tiles.get(key);
+    if (existing) {
+      return existing;
+    }
+
+    const { boundingSphere } = buildTileBounds(face, level, i, j);
+    const { positions, indices } = buildTileGeometry(face, level, i, j);
+
     const vertexBuffer = Buffer.createVertexBuffer({
-      context,
+      context: this.context,
       typedArray: positions,
       usage: BufferUsage.STATIC_DRAW,
     });
     const indexBuffer = Buffer.createIndexBuffer({
-      context,
+      context: this.context,
       typedArray: indices,
       usage: BufferUsage.STATIC_DRAW,
       indexDatatype: IndexDatatype.UNSIGNED_INT,
     });
-
-    this.vertexArray = new VertexArray({
-      context,
+    const vertexArray = new VertexArray({
+      context: this.context,
       attributes: [
         {
           index: ATTRIBUTE_LOCATIONS.a_position,
@@ -82,25 +127,9 @@ export class GlobalOcean {
       indexBuffer,
     });
 
-    this.shaderProgram = ShaderProgram.fromCache({
-      context,
-      vertexShaderSource: GLOBAL_OCEAN_VERT,
-      fragmentShaderSource: GLOBAL_OCEAN_FRAG,
-      attributeLocations: ATTRIBUTE_LOCATIONS,
-    });
-
-    this.maskTexture = createPlaceholderMask(context);
-    this.loadMask(context);
-
-    const renderState = RenderState.fromCache({
-      depthTest: { enabled: true },
-      depthMask: true,
-      cull: { enabled: false },
-    });
-
-    this.command = new DrawCommand({
+    const command = new DrawCommand({
       modelMatrix: Matrix4.clone(Matrix4.IDENTITY, new Matrix4()),
-      vertexArray: this.vertexArray,
+      vertexArray,
       shaderProgram: this.shaderProgram,
       uniformMap: {
         u_oceanColor: () => this.oceanColor,
@@ -108,19 +137,35 @@ export class GlobalOcean {
         u_exposure: () => this.exposure,
         u_maskMap: () => this.maskTexture,
       },
-      renderState,
+      renderState: this.renderState,
       pass: Pass.OPAQUE,
       primitiveType: PrimitiveType.TRIANGLES,
       count: indices.length,
+      boundingVolume: boundingSphere,
       owner: this,
     });
+
+    const res: TileResource = { vertexArray, command, lastUsedFrame: this.frameNumber };
+    this.tiles.set(key, res);
+    return res;
   }
 
-  update(frameState: { commandList: unknown[] }): void {
-    if (this.destroyed) {
+  private evict(): void {
+    if (this.tiles.size <= TILE_CACHE_BUDGET) {
       return;
     }
-    frameState.commandList.push(this.command);
+    const entries = [...this.tiles.entries()].sort(
+      (a, b) => a[1].lastUsedFrame - b[1].lastUsedFrame,
+    );
+    let removable = this.tiles.size - TILE_CACHE_BUDGET;
+    for (const [key, res] of entries) {
+      if (removable <= 0 || res.lastUsedFrame === this.frameNumber) {
+        break;
+      }
+      res.vertexArray.destroy();
+      this.tiles.delete(key);
+      removable--;
+    }
   }
 
   isDestroyed(): boolean {
@@ -132,8 +177,10 @@ export class GlobalOcean {
       return;
     }
     this.destroyed = true;
-    // VertexArray.destroy() cascades to its vertex + index buffers.
-    this.vertexArray.destroy();
+    for (const res of this.tiles.values()) {
+      res.vertexArray.destroy();
+    }
+    this.tiles.clear();
     this.shaderProgram.destroy();
     this.maskTexture.destroy();
   }
@@ -155,8 +202,7 @@ export class GlobalOcean {
       }
       ctx.drawImage(img, 0, 0, w, h);
       // Top-down image (row 0 = north). Texture.flipY defaults to true, so
-      // Cesium flips it to GL bottom-up — north lands at v=1, matching the
-      // fragment's v=(lat+π/2)/π. Do NOT pre-flip here: that double-flips.
+      // Cesium flips it to GL bottom-up — north lands at v=1. Do NOT pre-flip.
       const data = new Uint8Array(ctx.getImageData(0, 0, w, h).data.buffer);
       const tex = new Texture({
         context,
@@ -168,7 +214,7 @@ export class GlobalOcean {
         sampler: new Sampler({
           minificationFilter: TextureMinificationFilter.LINEAR,
           magnificationFilter: TextureMagnificationFilter.LINEAR,
-          wrapS: TextureWrap.REPEAT, // longitude wraps
+          wrapS: TextureWrap.REPEAT,
           wrapT: TextureWrap.CLAMP_TO_EDGE,
         }),
       });
@@ -198,57 +244,4 @@ function createPlaceholderMask(context: object): Texture {
       wrapT: TextureWrap.CLAMP_TO_EDGE,
     }),
   });
-}
-
-/** Build a cube-sphere of ECEF positions on the ellipsoid at SEA_LEVEL_OFFSET. */
-function buildCubeSphere(): {
-  positions: Float32Array;
-  indices: Uint32Array;
-} {
-  const n = CUBE_FACE_RESOLUTION;
-  const faces = FACES.length;
-  const positions = new Float32Array(faces * n * n * 3);
-  const indices = new Uint32Array(faces * (n - 1) * (n - 1) * 6);
-  const scratch = new Cartesian3();
-
-  let p = 0;
-  let idx = 0;
-  for (let f = 0; f < faces; f++) {
-    const { forward, right, up } = FACES[f];
-    const base = f * n * n;
-    for (let j = 0; j < n; j++) {
-      const t = (j / (n - 1)) * 2 - 1;
-      for (let i = 0; i < n; i++) {
-        const s = (i / (n - 1)) * 2 - 1;
-        const dx = forward[0] + s * right[0] + t * up[0];
-        const dy = forward[1] + s * right[1] + t * up[1];
-        const dz = forward[2] + s * right[2] + t * up[2];
-        const len = Math.hypot(dx, dy, dz);
-        const nx = dx / len;
-        const ny = dy / len;
-        const nz = dz / len;
-        const lon = Math.atan2(ny, nx);
-        const lat = Math.atan2(A_OVER_B_SQ * nz, Math.hypot(nx, ny));
-        Cartesian3.fromRadians(lon, lat, SEA_LEVEL_OFFSET, undefined, scratch);
-        positions[p++] = scratch.x;
-        positions[p++] = scratch.y;
-        positions[p++] = scratch.z;
-      }
-    }
-    for (let j = 0; j < n - 1; j++) {
-      for (let i = 0; i < n - 1; i++) {
-        const a = base + j * n + i;
-        const b = a + 1;
-        const c = a + n;
-        const d = c + 1;
-        indices[idx++] = a;
-        indices[idx++] = c;
-        indices[idx++] = b;
-        indices[idx++] = b;
-        indices[idx++] = c;
-        indices[idx++] = d;
-      }
-    }
-  }
-  return { positions, indices };
 }
