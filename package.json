@@ -6,7 +6,7 @@
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/yourname/cesium-fft.git"
+    "url": "git+https://github.com/lioerr/cesium-fft.git"
   },
   "keywords": [
     "cesium",
