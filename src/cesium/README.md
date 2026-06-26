@@ -12,6 +12,11 @@
 water patch off San Francisco via a custom `DrawCommand`. Mask baked offline by
 `scripts/bake-ocean-mask.mjs`.
 
+## Subproject 5a — Global ocean shell (DONE)
+`ocean/GlobalOcean.ts` renders a cube-sphere ocean shell over the whole ellipsoid,
+world-space shaded and masked to coastlines by a global equirectangular mask baked
+offline (`scripts/bake-global-ocean-mask.mjs`). Coexists with the SF detail patch.
+
 ## Subproject 4 — Environment controls (DONE)
 Adjustable wind direction+speed (`ocean` store → simulator), and a Cesium-clock-driven
 sun: the `environment` store + `composables/useSunClock.ts` map a time-of-day slider

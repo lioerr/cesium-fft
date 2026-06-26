@@ -1,13 +1,26 @@
-// Global ocean shell fragment shader: world-space Fresnel + sun specular.
+// Global ocean shell fragment shader: world-space shading + coastline mask.
 export const GLOBAL_OCEAN_FRAG = /* glsl */ `
 in vec3 v_worldPos;
 
 uniform vec3 u_oceanColor;
 uniform vec3 u_skyColor;
 uniform float u_exposure;
+uniform sampler2D u_maskMap;
+
+const float PI = 3.141592653589793;
+const float A_OVER_B_SQ = 1.0067394967422765;
 
 void main() {
-  vec3 normal = normalize(v_worldPos);                       // sphere normal
+  // Discard land via the global equirectangular water mask (geodetic lon/lat).
+  float lon = atan(v_worldPos.y, v_worldPos.x);
+  float pxy = sqrt(v_worldPos.x * v_worldPos.x + v_worldPos.y * v_worldPos.y);
+  float lat = atan(A_OVER_B_SQ * v_worldPos.z, pxy);
+  vec2 maskUv = vec2((lon + PI) / (2.0 * PI), (lat + 0.5 * PI) / PI);
+  if (texture(u_maskMap, maskUv).r < 0.5) {
+    discard;
+  }
+
+  vec3 normal = normalize(v_worldPos);
   vec3 view = normalize(czm_viewerPositionWC - v_worldPos);
   vec3 sun = normalize(czm_lightDirectionWC);
 

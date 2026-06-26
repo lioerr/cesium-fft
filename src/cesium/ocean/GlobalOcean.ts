@@ -7,15 +7,25 @@ import {
   IndexDatatype,
   Matrix4,
   Pass,
+  PixelDatatype,
+  PixelFormat,
   PrimitiveType,
   RenderState,
+  Sampler,
   ShaderProgram,
+  Texture,
+  TextureMagnificationFilter,
+  TextureMinificationFilter,
+  TextureWrap,
   VertexArray,
   type Scene,
 } from 'cesium';
+import maskUrl from '../../assets/global-ocean-mask.png';
 import {
   A_OVER_B_SQ,
   CUBE_FACE_RESOLUTION,
+  MASK_HEIGHT,
+  MASK_WIDTH,
   SEA_LEVEL_OFFSET,
 } from './globalOceanConfig';
 import { GLOBAL_OCEAN_VERT } from './shaders/globalOcean.vert';
@@ -40,6 +50,7 @@ export class GlobalOcean {
   private readonly oceanColor = new Cartesian3(0.0, 0.05, 0.10);
   private readonly skyColor = new Cartesian3(0.4, 0.6, 0.9);
   private readonly exposure = 1.0;
+  private maskTexture: Texture;
   private destroyed = false;
 
   constructor(scene: Scene) {
@@ -78,6 +89,9 @@ export class GlobalOcean {
       attributeLocations: ATTRIBUTE_LOCATIONS,
     });
 
+    this.maskTexture = createPlaceholderMask(context);
+    this.loadMask(context);
+
     const renderState = RenderState.fromCache({
       depthTest: { enabled: true },
       depthMask: true,
@@ -92,6 +106,7 @@ export class GlobalOcean {
         u_oceanColor: () => this.oceanColor,
         u_skyColor: () => this.skyColor,
         u_exposure: () => this.exposure,
+        u_maskMap: () => this.maskTexture,
       },
       renderState,
       pass: Pass.OPAQUE,
@@ -120,7 +135,73 @@ export class GlobalOcean {
     // VertexArray.destroy() cascades to its vertex + index buffers.
     this.vertexArray.destroy();
     this.shaderProgram.destroy();
+    this.maskTexture.destroy();
   }
+
+  private loadMask(context: object): void {
+    const img = new Image();
+    img.onload = () => {
+      if (this.destroyed) {
+        return;
+      }
+      const w = MASK_WIDTH;
+      const h = MASK_HEIGHT;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        return;
+      }
+      ctx.drawImage(img, 0, 0, w, h);
+      const top = ctx.getImageData(0, 0, w, h).data; // row 0 = north
+      // Flip vertically so GL's bottom-up rows put south at v=0.
+      const flipped = new Uint8Array(w * h * 4);
+      const rowBytes = w * 4;
+      for (let row = 0; row < h; row++) {
+        const src = (h - 1 - row) * rowBytes;
+        flipped.set(top.subarray(src, src + rowBytes), row * rowBytes);
+      }
+      const tex = new Texture({
+        context,
+        width: w,
+        height: h,
+        pixelFormat: PixelFormat.RGBA,
+        pixelDatatype: PixelDatatype.UNSIGNED_BYTE,
+        source: { arrayBufferView: flipped, width: w, height: h },
+        sampler: new Sampler({
+          minificationFilter: TextureMinificationFilter.LINEAR,
+          magnificationFilter: TextureMagnificationFilter.LINEAR,
+          wrapS: TextureWrap.REPEAT, // longitude wraps
+          wrapT: TextureWrap.CLAMP_TO_EDGE,
+        }),
+      });
+      const old = this.maskTexture;
+      this.maskTexture = tex;
+      old.destroy();
+    };
+    img.onerror = () => {
+      console.error('[GlobalOcean] Failed to load ocean mask:', maskUrl);
+    };
+    img.src = maskUrl;
+  }
+}
+
+function createPlaceholderMask(context: object): Texture {
+  return new Texture({
+    context,
+    width: 1,
+    height: 1,
+    pixelFormat: PixelFormat.RGBA,
+    pixelDatatype: PixelDatatype.UNSIGNED_BYTE,
+    source: { arrayBufferView: new Uint8Array([255, 255, 255, 255]), width: 1, height: 1 },
+    sampler: new Sampler({
+      minificationFilter: TextureMinificationFilter.LINEAR,
+      magnificationFilter: TextureMagnificationFilter.LINEAR,
+      wrapS: TextureWrap.CLAMP_TO_EDGE,
+      wrapT: TextureWrap.CLAMP_TO_EDGE,
+    }),
+  });
 }
 
 /** Build a cube-sphere of ECEF positions on the ellipsoid at SEA_LEVEL_OFFSET. */
