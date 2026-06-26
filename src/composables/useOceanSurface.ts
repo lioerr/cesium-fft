@@ -1,8 +1,9 @@
-import { onBeforeUnmount, ref, shallowRef, type Ref, type ShallowRef } from 'vue';
+import { onBeforeUnmount, ref, shallowRef, watch, type Ref, type ShallowRef } from 'vue';
 import { Cartesian3, Math as CesiumMath, type Viewer } from 'cesium';
 import { OceanSurface } from '../cesium/ocean/OceanSurface';
 import { OceanSimulator } from '../cesium/ocean/OceanSimulator';
 import { ORIGIN_LAT, ORIGIN_LON } from '../cesium/ocean/oceanPatch';
+import { useOceanStore } from '../stores/ocean';
 
 export function useOceanSurface(
   viewer: Viewer,
@@ -15,11 +16,24 @@ export function useOceanSurface(
   const surface = shallowRef<OceanSurface | null>(null);
   const error = ref<string | null>(null);
 
+  let stop: (() => void) | null = null;
+
   try {
     const s = new OceanSurface(viewer.scene, simulator);
     s.setSize(initialSize);
     viewer.scene.primitives.add(s);
     surface.value = s;
+
+    const store = useOceanStore();
+    stop = watch(
+      () => store.size,
+      (size) => {
+        const cur = surface.value;
+        if (cur && !cur.isDestroyed()) {
+          cur.setSize(size);
+        }
+      },
+    );
 
     // Frame the camera on the patch: south of it, looking north and down.
     viewer.camera.setView({
@@ -35,6 +49,7 @@ export function useOceanSurface(
   }
 
   onBeforeUnmount(() => {
+    stop?.();
     const s = surface.value;
     if (s) {
       viewer.scene.primitives.remove(s);

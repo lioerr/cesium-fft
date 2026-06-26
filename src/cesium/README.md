@@ -7,6 +7,7 @@
 `displacementTexture` / `normalTexture` (Cesium.Texture). Driven by the Pinia
 `ocean` store; previewed by `components/OceanDebugView.vue`.
 
-## Subproject 3 — Cesium ocean primitive (NEXT)
-Sample `OceanSimulator.displacementTexture` / `.normalTexture` in an ocean
-primitive's shaders; apply the geojson land/ocean mask so waves render only over sea.
+## Subproject 3 — Ocean surface primitive (DONE)
+`ocean/OceanSurface.ts` renders the FFT ocean as a lit, animated, coastline-masked
+water patch off San Francisco via a custom `DrawCommand`. Mask baked offline by
+`scripts/bake-ocean-mask.mjs`.

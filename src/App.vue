@@ -11,6 +11,7 @@ import type { OceanSimulator } from './cesium/ocean/OceanSimulator';
 const viewer = ref<Viewer | null>(null);
 const simulator = shallowRef<OceanSimulator | null>(null);
 const simError = ref<string | null>(null);
+const showDebug = ref(true);
 const store = useOceanStore();
 
 watch(viewer, (v) => {
@@ -28,10 +29,25 @@ watch(viewer, (v) => {
 
 <template>
   <CesiumViewer @ready="(v: Viewer) => (viewer = v)" />
+  <button class="debug-toggle" @click="showDebug = !showDebug">
+    {{ showDebug ? 'Hide' : 'Show' }} debug
+  </button>
   <OceanDebugView
-    v-if="viewer"
+    v-if="viewer && showDebug"
     :viewer="viewer"
     :simulator="simulator"
     :error="simError"
   />
 </template>
+
+<style scoped>
+.debug-toggle {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 10;
+  padding: 4px 10px;
+  font: 12px sans-serif;
+  cursor: pointer;
+}
+</style>

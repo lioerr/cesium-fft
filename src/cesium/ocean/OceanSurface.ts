@@ -45,6 +45,9 @@ export class OceanSurface {
   private readonly vertexArray: VertexArray;
   private readonly shaderProgram: ShaderProgram;
   private readonly command: DrawCommand;
+  private readonly oceanColor = new Cartesian3(0.0, 0.05, 0.08);
+  private readonly skyColor = new Cartesian3(3.0, 5.0, 8.0);
+  private readonly sunDirection = new Cartesian3(0.2, -0.4, 0.9);
   private maskTexture: Texture;
   private size: number;
   private destroyed = false;
@@ -127,10 +130,10 @@ export class OceanSurface {
         u_patchSize: () => PATCH_SIZE,
         u_amplitude: () => 1.0,
         u_cameraPositionENU: () => this.cameraPositionENU(),
-        u_oceanColor: () => new Cartesian3(0.004, 0.016, 0.047),
-        u_skyColor: () => new Cartesian3(3.2, 5.4, 9.0),
-        u_sunDirectionENU: () => new Cartesian3(0.3, 0.3, 0.9),
-        u_exposure: () => 0.35,
+        u_oceanColor: () => this.oceanColor,
+        u_skyColor: () => this.skyColor,
+        u_sunDirectionENU: () => this.sunDirection,
+        u_exposure: () => 0.4,
       },
       renderState,
       pass: Pass.TRANSLUCENT,
