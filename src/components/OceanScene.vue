@@ -22,7 +22,7 @@ if (simulator.value) {
   useOceanSurface(props.viewer, simulator.value, store.size);
 }
 useSunClock(props.viewer);
-useGlobalOcean(props.viewer);
+const { globalOcean } = useGlobalOcean(props.viewer);
 </script>
 
 <template>
@@ -34,6 +34,7 @@ useGlobalOcean(props.viewer);
     :viewer="viewer"
     :simulator="simulator"
     :error="error"
+    :global-ocean="globalOcean"
   />
 </template>
 

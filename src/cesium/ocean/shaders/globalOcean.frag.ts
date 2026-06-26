@@ -8,6 +8,8 @@ uniform vec3 u_oceanColor;
 uniform vec3 u_skyColor;
 uniform float u_exposure;
 uniform sampler2D u_maskMap;
+uniform float u_debugMode;
+uniform vec3 u_tileColor;
 
 const float PI = 3.141592653589793;
 const float A_OVER_B_SQ = 1.0067394967422765;
@@ -36,6 +38,11 @@ void main() {
   vec2 maskUv = vec2((lon + PI) / (2.0 * PI), (lat + 0.5 * PI) / PI);
   if (texture(u_maskMap, maskUv).r < 0.5) {
     discard;
+  }
+
+  if (u_debugMode > 0.5) {
+    out_FragColor = vec4(u_tileColor, 1.0);
+    return;
   }
 
   vec3 N = normalize(v_worldPos);

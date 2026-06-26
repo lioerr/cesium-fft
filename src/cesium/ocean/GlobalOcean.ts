@@ -32,6 +32,21 @@ const ATTRIBUTE_LOCATIONS = { a_position: 0 };
 // camera-driven quadtree traversal in Task 4).
 const SKELETON_LEVEL = 3;
 
+const LEVEL_COLORS = [
+  new Cartesian3(0.9, 0.1, 0.1),
+  new Cartesian3(0.9, 0.55, 0.1),
+  new Cartesian3(0.9, 0.9, 0.1),
+  new Cartesian3(0.2, 0.85, 0.2),
+  new Cartesian3(0.1, 0.85, 0.85),
+  new Cartesian3(0.2, 0.45, 0.95),
+  new Cartesian3(0.65, 0.2, 0.95),
+  new Cartesian3(0.95, 0.2, 0.75),
+];
+
+function levelColor(level: number): Cartesian3 {
+  return LEVEL_COLORS[level % LEVEL_COLORS.length];
+}
+
 interface TileResource {
   vertexArray: VertexArray;
   command: DrawCommand;
@@ -49,6 +64,7 @@ export class GlobalOcean {
   private maskTexture: Texture;
   private frameNumber = 0;
   visibleTileCount = 0;
+  private debugMode = false;
   private destroyed = false;
 
   constructor(scene: Scene) {
@@ -127,6 +143,7 @@ export class GlobalOcean {
       indexBuffer,
     });
 
+    const tileColor = levelColor(level);
     const command = new DrawCommand({
       modelMatrix: Matrix4.clone(Matrix4.IDENTITY, new Matrix4()),
       vertexArray,
@@ -136,6 +153,8 @@ export class GlobalOcean {
         u_skyColor: () => this.skyColor,
         u_exposure: () => this.exposure,
         u_maskMap: () => this.maskTexture,
+        u_debugMode: () => (this.debugMode ? 1.0 : 0.0),
+        u_tileColor: () => tileColor,
       },
       renderState: this.renderState,
       pass: Pass.OPAQUE,
@@ -183,6 +202,10 @@ export class GlobalOcean {
     this.tiles.clear();
     this.shaderProgram.destroy();
     this.maskTexture.destroy();
+  }
+
+  setDebugMode(enabled: boolean): void {
+    this.debugMode = enabled;
   }
 
   private loadMask(context: object): void {

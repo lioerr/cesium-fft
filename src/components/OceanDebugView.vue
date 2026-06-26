@@ -3,6 +3,7 @@ import { onMounted, onBeforeUnmount, ref } from 'vue';
 import type { Viewer } from 'cesium';
 import { storeToRefs } from 'pinia';
 import type { OceanSimulator } from '../cesium/ocean/OceanSimulator';
+import type { GlobalOcean } from '../cesium/ocean/GlobalOcean';
 import { useOceanStore } from '../stores/ocean';
 import { useEnvironmentStore } from '../stores/environment';
 import { PREVIEW_SIZE } from '../cesium/ocean/constants';
@@ -11,6 +12,7 @@ const props = defineProps<{
   viewer: Viewer;
   simulator: OceanSimulator | null;
   error: string | null;
+  globalOcean: GlobalOcean | null;
 }>();
 const canvas = ref<HTMLCanvasElement | null>(null);
 const normalCanvas = ref<HTMLCanvasElement | null>(null);
@@ -20,6 +22,12 @@ const { windSpeed, windDirectionDeg, choppiness, size } = storeToRefs(store);
 
 const envStore = useEnvironmentStore();
 const { timeOfDayHours, sunAnimating } = storeToRefs(envStore);
+
+const lodDebug = ref(false);
+const tileCount = ref(0);
+function toggleLodDebug() {
+  props.globalOcean?.setDebugMode(lodDebug.value);
+}
 
 let removeListener: (() => void) | null = null;
 
@@ -39,6 +47,7 @@ onMounted(() => {
   // Draw the latest readback after each Cesium render. WebGL rows are bottom-up;
   // flip vertically into the top-down ImageData.
   removeListener = props.viewer.scene.postRender.addEventListener(() => {
+    tileCount.value = props.globalOcean ? props.globalOcean.visibleTileCount : 0;
     if (!props.simulator || props.simulator.isDestroyed()) {
       return;
     }
@@ -105,6 +114,10 @@ onBeforeUnmount(() => {
         <label class="ocean-debug__check">
           <input type="checkbox" v-model="sunAnimating" /> Animate sun
         </label>
+        <label class="ocean-debug__check">
+          <input type="checkbox" v-model="lodDebug" @change="toggleLodDebug" /> LOD debug
+        </label>
+        <p class="ocean-debug__label">Tiles: {{ tileCount }}</p>
       </div>
     </template>
   </div>
