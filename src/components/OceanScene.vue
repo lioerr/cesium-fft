@@ -5,6 +5,7 @@ import OceanDebugView from './OceanDebugView.vue';
 import { useOceanSimulator } from '../composables/useOceanSimulator';
 import { useOceanSurface } from '../composables/useOceanSurface';
 import { useSunClock } from '../composables/useSunClock';
+import { useGlobalOcean } from '../composables/useGlobalOcean';
 import { useOceanStore } from '../stores/ocean';
 
 const props = defineProps<{ viewer: Viewer }>();
@@ -21,6 +22,7 @@ if (simulator.value) {
   useOceanSurface(props.viewer, simulator.value, store.size);
 }
 useSunClock(props.viewer);
+useGlobalOcean(props.viewer);
 </script>
 
 <template>
