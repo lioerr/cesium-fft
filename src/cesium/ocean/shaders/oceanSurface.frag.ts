@@ -6,6 +6,7 @@ in vec2 v_maskUv;
 in vec3 v_positionENU;
 
 uniform sampler2D u_normalMap;
+uniform sampler2D u_maskMap;
 uniform vec3 u_cameraPositionENU;
 uniform vec3 u_oceanColor;
 uniform vec3 u_skyColor;
@@ -29,6 +30,11 @@ void main() {
   vec3 water = (1.0 - fresnel) * u_oceanColor * u_skyColor * diffuse;
 
   vec3 color = hdr(sky + water, u_exposure);
-  out_FragColor = vec4(color, 1.0);
+
+  float mask = texture(u_maskMap, v_maskUv).r; // 1 = sea, 0 = land
+  if (mask < 0.01) {
+    discard;
+  }
+  out_FragColor = vec4(color, mask);
 }
 `;

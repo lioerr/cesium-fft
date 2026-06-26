@@ -1,4 +1,5 @@
 import {
+  BlendingState,
   Buffer,
   BufferUsage,
   Cartesian3,
@@ -7,16 +8,25 @@ import {
   IndexDatatype,
   Matrix4,
   Pass,
+  PixelDatatype,
+  PixelFormat,
   PrimitiveType,
   RenderState,
+  Sampler,
   ShaderProgram,
+  Texture,
+  TextureMagnificationFilter,
+  TextureMinificationFilter,
+  TextureWrap,
   Transforms,
   VertexArray,
   type Scene,
 } from 'cesium';
+import maskUrl from '../../assets/sf-ocean-mask.png';
 import { OceanSimulator } from './OceanSimulator';
 import {
   GEOMETRY_RESOLUTION,
+  MASK_RESOLUTION,
   ORIGIN_LAT,
   ORIGIN_LON,
   PATCH_SIZE,
@@ -35,6 +45,7 @@ export class OceanSurface {
   private readonly vertexArray: VertexArray;
   private readonly shaderProgram: ShaderProgram;
   private readonly command: DrawCommand;
+  private maskTexture: Texture;
   private size: number;
   private destroyed = false;
 
@@ -94,8 +105,13 @@ export class OceanSurface {
       attributeLocations: ATTRIBUTE_LOCATIONS,
     });
 
+    this.maskTexture = this.createPlaceholderMask(context);
+    this.loadMask(context);
+
     const renderState = RenderState.fromCache({
       depthTest: { enabled: true },
+      depthMask: false,
+      blending: BlendingState.ALPHA_BLEND,
       cull: { enabled: false },
     });
 
@@ -106,6 +122,7 @@ export class OceanSurface {
       uniformMap: {
         u_displacementMap: () => this.simulator.displacementTexture,
         u_normalMap: () => this.simulator.normalTexture,
+        u_maskMap: () => this.maskTexture,
         u_size: () => this.size,
         u_patchSize: () => PATCH_SIZE,
         u_amplitude: () => 1.0,
@@ -116,7 +133,7 @@ export class OceanSurface {
         u_exposure: () => 0.35,
       },
       renderState,
-      pass: Pass.OPAQUE,
+      pass: Pass.TRANSLUCENT,
       primitiveType: PrimitiveType.TRIANGLES,
       count: indices.length,
       owner: this,
@@ -158,6 +175,67 @@ export class OceanSurface {
     // so the GPU Buffer objects passed to the VertexArray constructor do not require separate tracking.
     this.vertexArray.destroy();
     this.shaderProgram.destroy();
+    this.maskTexture.destroy();
+  }
+
+  private createPlaceholderMask(context: object): Texture {
+    return new Texture({
+      context,
+      width: 1,
+      height: 1,
+      pixelFormat: PixelFormat.RGBA,
+      pixelDatatype: PixelDatatype.UNSIGNED_BYTE,
+      source: { arrayBufferView: new Uint8Array([255, 255, 255, 255]), width: 1, height: 1 },
+      sampler: new Sampler({
+        minificationFilter: TextureMinificationFilter.LINEAR,
+        magnificationFilter: TextureMagnificationFilter.LINEAR,
+        wrapS: TextureWrap.CLAMP_TO_EDGE,
+        wrapT: TextureWrap.CLAMP_TO_EDGE,
+      }),
+    });
+  }
+
+  private loadMask(context: object): void {
+    const img = new Image();
+    img.onload = () => {
+      if (this.destroyed) {
+        return;
+      }
+      const n = MASK_RESOLUTION;
+      const canvas = document.createElement('canvas');
+      canvas.width = n;
+      canvas.height = n;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        return;
+      }
+      ctx.drawImage(img, 0, 0, n, n);
+      const top = ctx.getImageData(0, 0, n, n).data; // row 0 = top (north-up)
+      // Flip vertically so GL's bottom-up rows align with v = north fraction.
+      const flipped = new Uint8Array(n * n * 4);
+      for (let row = 0; row < n; row++) {
+        const src = (n - 1 - row) * n * 4;
+        flipped.set(top.subarray(src, src + n * 4), row * n * 4);
+      }
+      const tex = new Texture({
+        context,
+        width: n,
+        height: n,
+        pixelFormat: PixelFormat.RGBA,
+        pixelDatatype: PixelDatatype.UNSIGNED_BYTE,
+        source: { arrayBufferView: flipped, width: n, height: n },
+        sampler: new Sampler({
+          minificationFilter: TextureMinificationFilter.LINEAR,
+          magnificationFilter: TextureMagnificationFilter.LINEAR,
+          wrapS: TextureWrap.CLAMP_TO_EDGE,
+          wrapT: TextureWrap.CLAMP_TO_EDGE,
+        }),
+      });
+      const old = this.maskTexture;
+      this.maskTexture = tex;
+      old.destroy();
+    };
+    img.src = maskUrl;
   }
 }
 
