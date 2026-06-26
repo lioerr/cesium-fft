@@ -1,0 +1,168 @@
+import {
+  Buffer,
+  BufferUsage,
+  Cartesian3,
+  ComponentDatatype,
+  DrawCommand,
+  IndexDatatype,
+  Matrix4,
+  Pass,
+  PrimitiveType,
+  RenderState,
+  ShaderProgram,
+  Transforms,
+  VertexArray,
+  type Scene,
+} from 'cesium';
+import {
+  GEOMETRY_RESOLUTION,
+  ORIGIN_LAT,
+  ORIGIN_LON,
+  PATCH_SIZE,
+} from './oceanPatch';
+import { OCEAN_SURFACE_VERT } from './shaders/oceanSurface.vert';
+import { OCEAN_SURFACE_FRAG } from './shaders/oceanSurface.frag';
+
+const ATTRIBUTE_LOCATIONS = { a_position: 0, a_uv: 1 };
+
+export class OceanSurface {
+  private readonly modelMatrix: Matrix4;
+  private readonly vertexArray: VertexArray;
+  private readonly shaderProgram: ShaderProgram;
+  private readonly command: DrawCommand;
+  private destroyed = false;
+
+  constructor(scene: Scene) {
+    const context = scene.context as unknown as object;
+
+    // ENU frame centred on the patch origin; local metres -> ECEF.
+    this.modelMatrix = Transforms.eastNorthUpToFixedFrame(
+      Cartesian3.fromDegrees(ORIGIN_LON, ORIGIN_LAT, 0.0),
+    );
+
+    const { positions, uvs, indices } = buildGrid();
+    const vertexBuffer = Buffer.createVertexBuffer({
+      context,
+      typedArray: positions,
+      usage: BufferUsage.STATIC_DRAW,
+    });
+    const uvBuffer = Buffer.createVertexBuffer({
+      context,
+      typedArray: uvs,
+      usage: BufferUsage.STATIC_DRAW,
+    });
+    const indexBuffer = Buffer.createIndexBuffer({
+      context,
+      typedArray: indices,
+      usage: BufferUsage.STATIC_DRAW,
+      indexDatatype: IndexDatatype.UNSIGNED_INT,
+    });
+
+    this.vertexArray = new VertexArray({
+      context,
+      attributes: [
+        {
+          index: ATTRIBUTE_LOCATIONS.a_position,
+          vertexBuffer,
+          componentsPerAttribute: 3,
+          componentDatatype: ComponentDatatype.FLOAT,
+        },
+        {
+          index: ATTRIBUTE_LOCATIONS.a_uv,
+          vertexBuffer: uvBuffer,
+          componentsPerAttribute: 2,
+          componentDatatype: ComponentDatatype.FLOAT,
+        },
+      ],
+      indexBuffer,
+    });
+
+    this.shaderProgram = ShaderProgram.fromCache({
+      context,
+      vertexShaderSource: OCEAN_SURFACE_VERT,
+      fragmentShaderSource: OCEAN_SURFACE_FRAG,
+      attributeLocations: ATTRIBUTE_LOCATIONS,
+    });
+
+    const renderState = RenderState.fromCache({
+      depthTest: { enabled: true },
+      cull: { enabled: false },
+    });
+
+    this.command = new DrawCommand({
+      modelMatrix: this.modelMatrix,
+      vertexArray: this.vertexArray,
+      shaderProgram: this.shaderProgram,
+      uniformMap: {},
+      renderState,
+      pass: Pass.OPAQUE,
+      primitiveType: PrimitiveType.TRIANGLES,
+      count: indices.length,
+      owner: this,
+    });
+  }
+
+  /** Cesium primitive hook: enqueue the draw command for this frame. */
+  update(frameState: { commandList: unknown[] }): void {
+    if (this.destroyed) {
+      return;
+    }
+    frameState.commandList.push(this.command);
+  }
+
+  isDestroyed(): boolean {
+    return this.destroyed;
+  }
+
+  destroy(): void {
+    if (this.destroyed) {
+      return;
+    }
+    this.destroyed = true;
+    this.vertexArray.destroy();
+    this.shaderProgram.destroy();
+  }
+}
+
+/** Build a centred PATCH_SIZE grid of GEOMETRY_RESOLUTION^2 vertices. */
+function buildGrid(): {
+  positions: Float32Array;
+  uvs: Float32Array;
+  indices: Uint32Array;
+} {
+  const n = GEOMETRY_RESOLUTION;
+  const positions = new Float32Array(n * n * 3);
+  const uvs = new Float32Array(n * n * 2);
+  const indices = new Uint32Array((n - 1) * (n - 1) * 6);
+
+  let p = 0;
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1);
+      const v = j / (n - 1);
+      positions[p * 3 + 0] = (u - 0.5) * PATCH_SIZE; // east
+      positions[p * 3 + 1] = (v - 0.5) * PATCH_SIZE; // north
+      positions[p * 3 + 2] = 0.0; // up
+      uvs[p * 2 + 0] = u;
+      uvs[p * 2 + 1] = v;
+      p++;
+    }
+  }
+
+  let idx = 0;
+  for (let j = 0; j < n - 1; j++) {
+    for (let i = 0; i < n - 1; i++) {
+      const a = j * n + i;
+      const b = a + 1;
+      const c = a + n;
+      const d = c + 1;
+      indices[idx++] = a;
+      indices[idx++] = c;
+      indices[idx++] = b;
+      indices[idx++] = b;
+      indices[idx++] = c;
+      indices[idx++] = d;
+    }
+  }
+  return { positions, uvs, indices };
+}

@@ -1,0 +1,41 @@
+import { onBeforeUnmount, ref, shallowRef, type Ref, type ShallowRef } from 'vue';
+import { Cartesian3, Math as CesiumMath, type Viewer } from 'cesium';
+import { OceanSurface } from '../cesium/ocean/OceanSurface';
+import { ORIGIN_LAT, ORIGIN_LON } from '../cesium/ocean/oceanPatch';
+
+export function useOceanSurface(viewer: Viewer): {
+  surface: ShallowRef<OceanSurface | null>;
+  error: Ref<string | null>;
+} {
+  const surface = shallowRef<OceanSurface | null>(null);
+  const error = ref<string | null>(null);
+
+  try {
+    const s = new OceanSurface(viewer.scene);
+    viewer.scene.primitives.add(s);
+    surface.value = s;
+
+    // Frame the camera on the patch: south of it, looking north and down.
+    viewer.camera.setView({
+      destination: Cartesian3.fromDegrees(ORIGIN_LON, ORIGIN_LAT - 0.03, 2500),
+      orientation: {
+        heading: 0.0,
+        pitch: CesiumMath.toRadians(-35.0),
+        roll: 0.0,
+      },
+    });
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e);
+  }
+
+  onBeforeUnmount(() => {
+    const s = surface.value;
+    if (s) {
+      viewer.scene.primitives.remove(s);
+      s.destroy();
+      surface.value = null;
+    }
+  });
+
+  return { surface, error };
+}
