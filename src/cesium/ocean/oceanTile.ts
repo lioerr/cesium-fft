@@ -3,7 +3,7 @@ import {
   A_OVER_B_SQ,
   EARTH_RADIUS,
   SEA_LEVEL_OFFSET,
-  SKIRT_FRACTION,
+  SKIRT_ERROR_FACTOR,
   TILE_RESOLUTION,
 } from './globalOceanConfig';
 
@@ -88,8 +88,9 @@ export function buildTileBounds(
   ];
   const boundingSphere = BoundingSphere.fromPoints(pts);
   const edge = Cartesian3.distance(pts[0], pts[1]);
-  boundingSphere.radius += SKIRT_FRACTION * edge + edge * 0.01;
-  return { boundingSphere, geometricError: geometricErrorFor(edge) };
+  const geometricError = geometricErrorFor(edge);
+  boundingSphere.radius += SKIRT_ERROR_FACTOR * geometricError + edge * 0.01;
+  return { boundingSphere, geometricError };
 }
 
 /** Full tile mesh: N×N curved grid + a skirt ring around the 4 edges. */
@@ -102,7 +103,7 @@ export function buildTileGeometry(
   const n = TILE_RESOLUTION;
   const r = tileRange(level, i, j);
   const edge = tileEdgeLength(face, r);
-  const skirtHeight = SKIRT_FRACTION * edge;
+  const skirtHeight = SKIRT_ERROR_FACTOR * geometricErrorFor(edge);
 
   const mainCount = n * n;
   const skirtCount = 4 * n;

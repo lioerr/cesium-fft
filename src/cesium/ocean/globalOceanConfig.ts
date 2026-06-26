@@ -27,8 +27,14 @@ export const MAX_LOD_LEVEL = 18;
 /** Max cached (built) tiles before LRU eviction. */
 export const TILE_CACHE_BUDGET = 600;
 
-/** Skirt depth as a fraction of a tile's world edge length (hides LOD cracks). */
-export const SKIRT_FRACTION = 0.05;
+/**
+ * Skirt depth as a multiple of a tile's geometric error (the LOD-crack scale).
+ * A crack at any LOD boundary is ~the coarser tile's geometricError, and that
+ * tile's skirt = SKIRT_ERROR_FACTOR * geometricError > the crack, so a small
+ * factor covers every crack while keeping fine tiles' skirts sub-meter (so they
+ * stay invisible at grazing angles where coastlines expose them).
+ */
+export const SKIRT_ERROR_FACTOR = 4;
 
 /** Conservative occluder radius for horizon culling (WGS84 polar radius, m). */
 export const OCCLUDER_RADIUS = 6356752.3142;
