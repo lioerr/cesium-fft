@@ -1,11 +1,15 @@
 import {
+  BoundingSphere,
   Buffer,
   BufferUsage,
   Cartesian3,
   ComponentDatatype,
+  type CullingVolume,
   DrawCommand,
   IndexDatatype,
+  Intersect,
   Matrix4,
+  Occluder,
   Pass,
   PixelDatatype,
   PixelFormat,
@@ -21,16 +25,19 @@ import {
   type Scene,
 } from 'cesium';
 import maskUrl from '../../assets/global-ocean-mask.png';
-import { MASK_HEIGHT, MASK_WIDTH, TILE_CACHE_BUDGET } from './globalOceanConfig';
+import {
+  MASK_HEIGHT,
+  MASK_WIDTH,
+  MAX_LOD_LEVEL,
+  OCCLUDER_RADIUS,
+  SSE_PIXEL_THRESHOLD,
+  TILE_CACHE_BUDGET,
+} from './globalOceanConfig';
 import { buildTileBounds, buildTileGeometry, tileKey } from './oceanTile';
 import { GLOBAL_OCEAN_VERT } from './shaders/globalOcean.vert';
 import { GLOBAL_OCEAN_FRAG } from './shaders/globalOcean.frag';
 
 const ATTRIBUTE_LOCATIONS = { a_position: 0 };
-
-// Task 2 only: render every face at this fixed depth (replaced by the
-// camera-driven quadtree traversal in Task 4).
-const SKELETON_LEVEL = 3;
 
 const LEVEL_COLORS = [
   new Cartesian3(0.9, 0.1, 0.1),
@@ -54,6 +61,7 @@ interface TileResource {
 }
 
 export class GlobalOcean {
+  private readonly scene: Scene;
   private readonly context: object;
   private readonly shaderProgram: ShaderProgram;
   private readonly renderState: object;
@@ -67,7 +75,15 @@ export class GlobalOcean {
   private debugMode = false;
   private destroyed = false;
 
+  private readonly earthOccluderSphere = new BoundingSphere(new Cartesian3(0, 0, 0), OCCLUDER_RADIUS);
+  private cullingVolume: CullingVolume | null = null;
+  private occluder: Occluder | null = null;
+  private fovy = 1.0;
+  private viewportHeight = 1.0;
+  private readonly cameraPosition = new Cartesian3();
+
   constructor(scene: Scene) {
+    this.scene = scene;
     this.context = scene.context as unknown as object;
 
     this.shaderProgram = ShaderProgram.fromCache({
@@ -94,19 +110,64 @@ export class GlobalOcean {
     this.frameNumber++;
     this.visibleTileCount = 0;
 
-    const tiles = 2 ** SKELETON_LEVEL;
+    const camera = this.scene.camera;
+    Cartesian3.clone(camera.positionWC, this.cameraPosition);
+    this.cullingVolume = camera.frustum.computeCullingVolume(
+      camera.positionWC,
+      camera.directionWC,
+      camera.upWC,
+    );
+    this.fovy = ('fovy' in camera.frustum ? camera.frustum.fovy : undefined) ?? 1.0;
+    this.viewportHeight = this.scene.drawingBufferHeight;
+    this.occluder = new Occluder(this.earthOccluderSphere, this.cameraPosition);
+
     for (let face = 0; face < 6; face++) {
-      for (let i = 0; i < tiles; i++) {
-        for (let j = 0; j < tiles; j++) {
-          const res = this.ensureTile(face, SKELETON_LEVEL, i, j);
-          res.lastUsedFrame = this.frameNumber;
-          this.visibleTileCount++;
-          frameState.commandList.push(res.command);
-        }
-      }
+      this.selectTile(frameState, face, 0, 0, 0);
     }
 
     this.evict();
+  }
+
+  private selectTile(
+    frameState: { commandList: unknown[] },
+    face: number,
+    level: number,
+    i: number,
+    j: number,
+  ): void {
+    const { boundingSphere, geometricError } = buildTileBounds(face, level, i, j);
+
+    // Cull: outside the view frustum, or below the horizon.
+    if (this.cullingVolume!.computeVisibility(boundingSphere) === Intersect.OUTSIDE) {
+      return;
+    }
+    if (!this.occluder!.isBoundingSphereVisible(boundingSphere)) {
+      return;
+    }
+
+    const dist = Math.max(
+      0,
+      Cartesian3.distance(this.cameraPosition, boundingSphere.center) - boundingSphere.radius,
+    );
+    const errorPx =
+      dist > 0
+        ? (geometricError * this.viewportHeight) / (2 * dist * Math.tan(this.fovy * 0.5))
+        : Number.POSITIVE_INFINITY;
+
+    if (errorPx <= SSE_PIXEL_THRESHOLD || level >= MAX_LOD_LEVEL) {
+      const res = this.ensureTile(face, level, i, j);
+      res.lastUsedFrame = this.frameNumber;
+      this.visibleTileCount++;
+      frameState.commandList.push(res.command);
+      return;
+    }
+
+    const i2 = i * 2;
+    const j2 = j * 2;
+    this.selectTile(frameState, face, level + 1, i2, j2);
+    this.selectTile(frameState, face, level + 1, i2 + 1, j2);
+    this.selectTile(frameState, face, level + 1, i2, j2 + 1);
+    this.selectTile(frameState, face, level + 1, i2 + 1, j2 + 1);
   }
 
   private ensureTile(face: number, level: number, i: number, j: number): TileResource {

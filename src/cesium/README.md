@@ -12,6 +12,12 @@
 water patch off San Francisco via a custom `DrawCommand`. Mask baked offline by
 `scripts/bake-ocean-mask.mjs`.
 
+## Subproject 5b-1 — Global ocean quadtree LOD (DONE)
+`ocean/GlobalOcean.ts` refines the global ocean as a per-cube-face quadtree by
+screen-space error (`ocean/oceanTile.ts` builds each tile's curved grid + skirt),
+with frustum/horizon culling and an LRU tile cache. Flat-shaded; waves are SP5b-2.
+A "LOD debug" panel toggle tints tiles by level.
+
 ## Subproject 5a — Global ocean shell (DONE)
 `ocean/GlobalOcean.ts` renders a cube-sphere ocean shell over the whole ellipsoid,
 world-space shaded and masked to coastlines by a global equirectangular mask baked
