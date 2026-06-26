@@ -221,20 +221,17 @@ export class OceanSurface {
         return;
       }
       ctx.drawImage(img, 0, 0, n, n);
-      const top = ctx.getImageData(0, 0, n, n).data; // row 0 = top (north-up)
-      // Flip vertically so GL's bottom-up rows align with v = north fraction.
-      const flipped = new Uint8Array(n * n * 4);
-      for (let row = 0; row < n; row++) {
-        const src = (n - 1 - row) * n * 4;
-        flipped.set(top.subarray(src, src + n * 4), row * n * 4);
-      }
+      // Top-down image (row 0 = north). Texture.flipY defaults to true, so
+      // Cesium flips it to GL bottom-up — north lands at v=1, matching the
+      // grid's a_uv.y (north = 1). Do NOT pre-flip here: that double-flips.
+      const data = new Uint8Array(ctx.getImageData(0, 0, n, n).data.buffer);
       const tex = new Texture({
         context,
         width: n,
         height: n,
         pixelFormat: PixelFormat.RGBA,
         pixelDatatype: PixelDatatype.UNSIGNED_BYTE,
-        source: { arrayBufferView: flipped, width: n, height: n },
+        source: { arrayBufferView: data, width: n, height: n },
         sampler: new Sampler({
           minificationFilter: TextureMinificationFilter.LINEAR,
           magnificationFilter: TextureMagnificationFilter.LINEAR,
