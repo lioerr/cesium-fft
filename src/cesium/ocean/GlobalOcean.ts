@@ -37,6 +37,9 @@ export class GlobalOcean {
   private readonly vertexArray: VertexArray;
   private readonly shaderProgram: ShaderProgram;
   private readonly command: DrawCommand;
+  private readonly oceanColor = new Cartesian3(0.0, 0.05, 0.10);
+  private readonly skyColor = new Cartesian3(0.4, 0.6, 0.9);
+  private readonly exposure = 1.0;
   private destroyed = false;
 
   constructor(scene: Scene) {
@@ -85,7 +88,11 @@ export class GlobalOcean {
       modelMatrix: Matrix4.clone(Matrix4.IDENTITY, new Matrix4()),
       vertexArray: this.vertexArray,
       shaderProgram: this.shaderProgram,
-      uniformMap: {},
+      uniformMap: {
+        u_oceanColor: () => this.oceanColor,
+        u_skyColor: () => this.skyColor,
+        u_exposure: () => this.exposure,
+      },
       renderState,
       pass: Pass.OPAQUE,
       primitiveType: PrimitiveType.TRIANGLES,
