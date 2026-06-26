@@ -154,21 +154,17 @@ export class GlobalOcean {
         return;
       }
       ctx.drawImage(img, 0, 0, w, h);
-      const top = ctx.getImageData(0, 0, w, h).data; // row 0 = north
-      // Flip vertically so GL's bottom-up rows put south at v=0.
-      const flipped = new Uint8Array(w * h * 4);
-      const rowBytes = w * 4;
-      for (let row = 0; row < h; row++) {
-        const src = (h - 1 - row) * rowBytes;
-        flipped.set(top.subarray(src, src + rowBytes), row * rowBytes);
-      }
+      // Top-down image (row 0 = north). Texture.flipY defaults to true, so
+      // Cesium flips it to GL bottom-up — north lands at v=1, matching the
+      // fragment's v=(lat+π/2)/π. Do NOT pre-flip here: that double-flips.
+      const data = new Uint8Array(ctx.getImageData(0, 0, w, h).data.buffer);
       const tex = new Texture({
         context,
         width: w,
         height: h,
         pixelFormat: PixelFormat.RGBA,
         pixelDatatype: PixelDatatype.UNSIGNED_BYTE,
-        source: { arrayBufferView: flipped, width: w, height: h },
+        source: { arrayBufferView: data, width: w, height: h },
         sampler: new Sampler({
           minificationFilter: TextureMinificationFilter.LINEAR,
           magnificationFilter: TextureMagnificationFilter.LINEAR,
