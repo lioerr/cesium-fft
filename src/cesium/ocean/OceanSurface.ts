@@ -119,6 +119,8 @@ export class OceanSurface {
       return;
     }
     this.destroyed = true;
+    // VertexArray.destroy() cascades to free vertex and index buffers (vertexArrayDestroyable=true),
+    // so the GPU Buffer objects passed to the VertexArray constructor do not require separate tracking.
     this.vertexArray.destroy();
     this.shaderProgram.destroy();
   }
