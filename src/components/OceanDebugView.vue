@@ -2,14 +2,17 @@
 import { onMounted, onBeforeUnmount, ref } from 'vue';
 import type { Viewer } from 'cesium';
 import { storeToRefs } from 'pinia';
-import { useOceanSimulator } from '../composables/useOceanSimulator';
+import type { OceanSimulator } from '../cesium/ocean/OceanSimulator';
 import { useOceanStore } from '../stores/ocean';
 import { PREVIEW_SIZE } from '../cesium/ocean/constants';
 
-const props = defineProps<{ viewer: Viewer }>();
+const props = defineProps<{
+  viewer: Viewer;
+  simulator: OceanSimulator | null;
+  error: string | null;
+}>();
 const canvas = ref<HTMLCanvasElement | null>(null);
 const normalCanvas = ref<HTMLCanvasElement | null>(null);
-const { simulator, error } = useOceanSimulator(props.viewer);
 
 const store = useOceanStore();
 const { windX, windY, choppiness, size } = storeToRefs(store);
@@ -18,7 +21,7 @@ function setWind(v: number) { windX.value = v; windY.value = v; }
 let removeListener: (() => void) | null = null;
 
 onMounted(() => {
-  const sim = simulator.value;
+  const sim = props.simulator;
   const el = canvas.value;
   const normalEl = normalCanvas.value;
   if (!sim || !el || !normalEl) {
@@ -33,10 +36,10 @@ onMounted(() => {
   // Draw the latest readback after each Cesium render. WebGL rows are bottom-up;
   // flip vertically into the top-down ImageData.
   removeListener = props.viewer.scene.postRender.addEventListener(() => {
-    if (!simulator.value || simulator.value.isDestroyed()) {
+    if (!props.simulator || props.simulator.isDestroyed()) {
       return;
     }
-    const pixels = simulator.value.renderPreview();
+    const pixels = props.simulator.renderPreview();
     for (let row = 0; row < PREVIEW_SIZE; row++) {
       const src = (PREVIEW_SIZE - 1 - row) * PREVIEW_SIZE * 4;
       const dst = row * PREVIEW_SIZE * 4;
@@ -44,7 +47,7 @@ onMounted(() => {
     }
     ctx.putImageData(image, 0, 0);
 
-    const normalPixels = simulator.value.renderNormalPreview();
+    const normalPixels = props.simulator.renderNormalPreview();
     for (let row = 0; row < PREVIEW_SIZE; row++) {
       const src = (PREVIEW_SIZE - 1 - row) * PREVIEW_SIZE * 4;
       const dst = row * PREVIEW_SIZE * 4;
@@ -64,7 +67,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="ocean-debug">
-    <p v-if="error" class="ocean-debug__error">{{ error }}</p>
+    <p v-if="props.error" class="ocean-debug__error">{{ props.error }}</p>
     <template v-else>
       <p class="ocean-debug__label">Displacement</p>
       <canvas

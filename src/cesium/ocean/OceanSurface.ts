@@ -14,6 +14,7 @@ import {
   VertexArray,
   type Scene,
 } from 'cesium';
+import { OceanSimulator } from './OceanSimulator';
 import {
   GEOMETRY_RESOLUTION,
   ORIGIN_LAT,
@@ -26,19 +27,28 @@ import { OCEAN_SURFACE_FRAG } from './shaders/oceanSurface.frag';
 const ATTRIBUTE_LOCATIONS = { a_position: 0, a_uv: 1 };
 
 export class OceanSurface {
+  private readonly scene: Scene;
+  private readonly simulator: OceanSimulator;
   private readonly modelMatrix: Matrix4;
+  private readonly inverseModelMatrix: Matrix4;
+  private readonly cameraEnuScratch = new Cartesian3();
   private readonly vertexArray: VertexArray;
   private readonly shaderProgram: ShaderProgram;
   private readonly command: DrawCommand;
+  private size: number;
   private destroyed = false;
 
-  constructor(scene: Scene) {
+  constructor(scene: Scene, simulator: OceanSimulator) {
+    this.scene = scene;
+    this.simulator = simulator;
+    this.size = 250; // seeded; updated via setSize()
     const context = scene.context as unknown as object;
 
     // ENU frame centred on the patch origin; local metres -> ECEF.
     this.modelMatrix = Transforms.eastNorthUpToFixedFrame(
       Cartesian3.fromDegrees(ORIGIN_LON, ORIGIN_LAT, 0.0),
     );
+    this.inverseModelMatrix = Matrix4.inverse(this.modelMatrix, new Matrix4());
 
     const { positions, uvs, indices } = buildGrid();
     const vertexBuffer = Buffer.createVertexBuffer({
@@ -93,7 +103,18 @@ export class OceanSurface {
       modelMatrix: this.modelMatrix,
       vertexArray: this.vertexArray,
       shaderProgram: this.shaderProgram,
-      uniformMap: {},
+      uniformMap: {
+        u_displacementMap: () => this.simulator.displacementTexture,
+        u_normalMap: () => this.simulator.normalTexture,
+        u_size: () => this.size,
+        u_patchSize: () => PATCH_SIZE,
+        u_amplitude: () => 1.0,
+        u_cameraPositionENU: () => this.cameraPositionENU(),
+        u_oceanColor: () => new Cartesian3(0.004, 0.016, 0.047),
+        u_skyColor: () => new Cartesian3(3.2, 5.4, 9.0),
+        u_sunDirectionENU: () => new Cartesian3(0.3, 0.3, 0.9),
+        u_exposure: () => 0.35,
+      },
       renderState,
       pass: Pass.OPAQUE,
       primitiveType: PrimitiveType.TRIANGLES,
@@ -108,6 +129,20 @@ export class OceanSurface {
       return;
     }
     frameState.commandList.push(this.command);
+  }
+
+  /** Set the FFT domain size (metres); controls tile count = PATCH_SIZE / size. */
+  setSize(size: number): void {
+    this.size = size;
+  }
+
+  /** Camera position transformed into the patch-local ENU frame. */
+  private cameraPositionENU(): Cartesian3 {
+    return Matrix4.multiplyByPoint(
+      this.inverseModelMatrix,
+      this.scene.camera.positionWC,
+      this.cameraEnuScratch,
+    );
   }
 
   isDestroyed(): boolean {

@@ -96,7 +96,7 @@ export class OceanSimulator {
     this.pongPhaseTexture = this.makeFloatTexture(TextureWrap.CLAMP_TO_EDGE);
     this.pingTransformTexture = this.makeFloatTexture(TextureWrap.CLAMP_TO_EDGE);
     this.pongTransformTexture = this.makeFloatTexture(TextureWrap.CLAMP_TO_EDGE);
-    // displacement is sampled with LINEAR for smooth geometry later (subproject 3)
+    // displacement is sampled with LINEAR + REPEAT for tiled geometry (subproject 3)
     this.displacementTextureInternal = new Texture({
       context: this.scene.context as unknown as object,
       width: RESOLUTION,
@@ -104,14 +104,14 @@ export class OceanSimulator {
       pixelFormat: PixelFormat.RGBA,
       pixelDatatype: PixelDatatype.FLOAT,
       sampler: new Sampler({
-        wrapS: TextureWrap.CLAMP_TO_EDGE,
-        wrapT: TextureWrap.CLAMP_TO_EDGE,
+        wrapS: TextureWrap.REPEAT,
+        wrapT: TextureWrap.REPEAT,
         minificationFilter: TextureMinificationFilter.LINEAR,
         magnificationFilter: TextureMagnificationFilter.LINEAR,
       }),
     });
 
-    // Normal map texture (RGBA FLOAT, LINEAR, CLAMP)
+    // Normal map texture (RGBA FLOAT, LINEAR, REPEAT)
     this.normalTextureInternal = new Texture({
       context: this.scene.context as unknown as object,
       width: RESOLUTION,
@@ -119,8 +119,8 @@ export class OceanSimulator {
       pixelFormat: PixelFormat.RGBA,
       pixelDatatype: PixelDatatype.FLOAT,
       sampler: new Sampler({
-        wrapS: TextureWrap.CLAMP_TO_EDGE,
-        wrapT: TextureWrap.CLAMP_TO_EDGE,
+        wrapS: TextureWrap.REPEAT,
+        wrapT: TextureWrap.REPEAT,
         minificationFilter: TextureMinificationFilter.LINEAR,
         magnificationFilter: TextureMagnificationFilter.LINEAR,
       }),

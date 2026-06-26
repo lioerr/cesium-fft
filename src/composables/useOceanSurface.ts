@@ -1,9 +1,14 @@
 import { onBeforeUnmount, ref, shallowRef, type Ref, type ShallowRef } from 'vue';
 import { Cartesian3, Math as CesiumMath, type Viewer } from 'cesium';
 import { OceanSurface } from '../cesium/ocean/OceanSurface';
+import { OceanSimulator } from '../cesium/ocean/OceanSimulator';
 import { ORIGIN_LAT, ORIGIN_LON } from '../cesium/ocean/oceanPatch';
 
-export function useOceanSurface(viewer: Viewer): {
+export function useOceanSurface(
+  viewer: Viewer,
+  simulator: OceanSimulator,
+  initialSize: number,
+): {
   surface: ShallowRef<OceanSurface | null>;
   error: Ref<string | null>;
 } {
@@ -11,7 +16,8 @@ export function useOceanSurface(viewer: Viewer): {
   const error = ref<string | null>(null);
 
   try {
-    const s = new OceanSurface(viewer.scene);
+    const s = new OceanSurface(viewer.scene, simulator);
+    s.setSize(initialSize);
     viewer.scene.primitives.add(s);
     surface.value = s;
 
