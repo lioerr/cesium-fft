@@ -5,3 +5,12 @@ dist-ssr
 .vite
 *.tsbuildinfo
 .superpowers/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+.idea/
+.vscode/*
+!.vscode/extensions.json

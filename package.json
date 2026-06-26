@@ -1,8 +1,25 @@
 {
-  "name": "cesium-demo",
-  "private": true,
-  "version": "0.0.0",
+  "name": "cesium-fft",
+  "version": "0.1.0",
+  "description": "Real-time FFT ocean wave simulation rendered on the CesiumJS globe with Vue 3 + TypeScript + Vite.",
+  "license": "MIT",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yourname/cesium-fft.git"
+  },
+  "keywords": [
+    "cesium",
+    "cesiumjs",
+    "fft",
+    "ocean",
+    "ocean-simulation",
+    "webgl",
+    "gpu-fft",
+    "vue3",
+    "typescript",
+    "vite"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
