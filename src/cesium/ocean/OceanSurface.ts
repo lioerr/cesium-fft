@@ -6,6 +6,7 @@ import {
   ComponentDatatype,
   DrawCommand,
   IndexDatatype,
+  Matrix3,
   Matrix4,
   Pass,
   PixelDatatype,
@@ -47,7 +48,7 @@ export class OceanSurface {
   private readonly command: DrawCommand;
   private readonly oceanColor = new Cartesian3(0.0, 0.05, 0.08);
   private readonly skyColor = new Cartesian3(3.0, 5.0, 8.0);
-  private readonly sunDirection = new Cartesian3(0.2, -0.4, 0.9);
+  private readonly worldToEnu: Matrix3;
   private maskTexture: Texture;
   private size: number;
   private destroyed = false;
@@ -63,6 +64,12 @@ export class OceanSurface {
       Cartesian3.fromDegrees(ORIGIN_LON, ORIGIN_LAT, 0.0),
     );
     this.inverseModelMatrix = Matrix4.inverse(this.modelMatrix, new Matrix4());
+    // world→ENU rotation (transpose of the orthonormal ENU→world rotation),
+    // used to express the scene light direction in the patch-local frame.
+    this.worldToEnu = Matrix3.transpose(
+      Matrix4.getMatrix3(this.modelMatrix, new Matrix3()),
+      new Matrix3(),
+    );
 
     const { positions, uvs, indices } = buildGrid();
     const vertexBuffer = Buffer.createVertexBuffer({
@@ -132,7 +139,7 @@ export class OceanSurface {
         u_cameraPositionENU: () => this.cameraPositionENU(),
         u_oceanColor: () => this.oceanColor,
         u_skyColor: () => this.skyColor,
-        u_sunDirectionENU: () => this.sunDirection,
+        u_worldToEnu: () => this.worldToEnu,
         u_exposure: () => 0.4,
       },
       renderState,

@@ -10,7 +10,7 @@ uniform sampler2D u_maskMap;
 uniform vec3 u_cameraPositionENU;
 uniform vec3 u_oceanColor;
 uniform vec3 u_skyColor;
-uniform vec3 u_sunDirectionENU;
+uniform mat3 u_worldToEnu;
 uniform float u_exposure;
 
 vec3 hdr(vec3 color, float exposure) {
@@ -26,7 +26,8 @@ void main() {
   float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(normal, view), 0.0), 5.0);
   vec3 sky = fresnel * u_skyColor;
 
-  float diffuse = clamp(dot(normal, normalize(u_sunDirectionENU)), 0.0, 1.0);
+  vec3 sunENU = normalize(u_worldToEnu * czm_lightDirectionWC);
+  float diffuse = clamp(dot(normal, sunENU), 0.0, 1.0);
   vec3 water = (1.0 - fresnel) * u_oceanColor * u_skyColor * diffuse;
 
   vec3 color = hdr(sky + water, u_exposure);
