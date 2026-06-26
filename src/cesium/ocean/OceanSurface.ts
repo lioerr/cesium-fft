@@ -235,6 +235,9 @@ export class OceanSurface {
       this.maskTexture = tex;
       old.destroy();
     };
+    img.onerror = () => {
+      console.error('[OceanSurface] Failed to load coastline mask:', maskUrl);
+    };
     img.src = maskUrl;
   }
 }
